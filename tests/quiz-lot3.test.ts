@@ -356,6 +356,13 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
     fireEvent.click(screen.getByRole('button', { name: /Mini-dialogues/i }));
     fireEvent.click(screen.getByRole('button', { name: /Démarrer le quiz/i }));
 
+    // Si la 1re question tirée au sort est l'unique dialogue 100 % HSK 1, passe à la 2e question
+    if (!screen.queryByLabelText('Lexique des caractères hors niveau')) {
+      const optBtns = Array.from(document.querySelectorAll('.quiz-option-btn')) as HTMLButtonElement[];
+      fireEvent.click(optBtns[0]);
+      fireEvent.click(screen.getByRole('button', { name: /Question suivante/i }));
+    }
+
     // Vérifie la présence d'au moins un caractère orange, du lexique d'aide et du pinyin affiché d'office
     expect(screen.getByLabelText('Lexique des caractères hors niveau')).toBeDefined();
     expect(document.querySelectorAll('.char-unknown-orange').length).toBeGreaterThan(0);

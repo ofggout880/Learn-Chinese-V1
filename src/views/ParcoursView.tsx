@@ -93,8 +93,6 @@ export function ParcoursView({
     }
   }, [activeUnit, currentWord?.id]);
 
-  const base = (import.meta.env?.BASE_URL as string | undefined) || './';
-  const normBase = base.endsWith('/') ? base : `${base}/`;
   const activeNotes = useMemo(() => getActiveStudyNotes(progress), [progress]);
 
   if (activeUnit && currentWord) {
@@ -236,12 +234,6 @@ export function ParcoursView({
                 </button>
               </div>
             </div>
-
-            {currentWord.illustration && (
-              <div className="illus-frame">
-                <img src={`${normBase}${currentWord.illustration}`} alt={currentWord.fr} />
-              </div>
-            )}
           </div>
 
           {chars.length > 0 && (

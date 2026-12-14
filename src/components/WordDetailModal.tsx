@@ -56,9 +56,6 @@ export function WordDetailModal({
 
   if (!target) return null;
 
-  const base = (import.meta.env?.BASE_URL as string | undefined) || './';
-  const normBase = base.endsWith('/') ? base : `${base}/`;
-
   if (target.kind === 'char') {
     const ch = target.charEntry;
     const related = getRelatedWordsForChar(ch);
@@ -150,11 +147,6 @@ export function WordDetailModal({
               {cat && <span className="status-badge">{cat.label}</span>}
             </div>
           </div>
-          {word.illustration && (
-            <div className="illus-frame">
-              <img src={`${normBase}${word.illustration}`} alt={word.fr} />
-            </div>
-          )}
           <button type="button" className="btn btn-sm" onClick={onClose} aria-label="Fermer">
             <X size={16} />
           </button>

@@ -3,29 +3,35 @@ import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { HSK_UNITS, HSK_WORDS, getWordsForUnit, sentencesById } from '../src/services/hskCatalog';
 import { createEmptyProfileState } from '../src/services/progressionEngine';
-import { generateQuizSession } from '../src/services/quizGenerator';
+import { EXERCISE_TYPE_CATALOG, generateQuizSession } from '../src/services/quizGenerator';
 import { ExercisesView } from '../src/views/ExercisesView';
 import { ParcoursView, getUnitSeriesInfo } from '../src/views/ParcoursView';
 
 describe('Générateur d’exercices HSK', () => {
-  it('génère des QCM d’images sans aucun SVG ou label en doublon', () => {
+  it('supprime complètement les questions à base d’images du catalogue et des sessions de quiz', () => {
+    expect(EXERCISE_TYPE_CATALOG.some((e) => (e.id as string) === 'images')).toBe(false);
+    expect(
+      EXERCISE_TYPE_CATALOG.some((e) =>
+        e.kinds.some((k) => (k as string) === 'image-to-hanzi' || (k as string) === 'hanzi-to-image')
+      )
+    ).toBe(false);
+
     const progress = createEmptyProfileState('matthieu');
     const questions = generateQuizSession({
       source: { type: 'level', level: 1 },
-      format: 'images',
-      count: 20,
+      format: 'mix',
+      count: 30,
       allWords: HSK_WORDS,
       sentencesById,
       progress,
     });
 
-    expect(questions.length).toBeGreaterThan(0);
+    expect(questions.length).toBe(30);
     for (const q of questions) {
+      expect((q.kind as string) === 'image-to-hanzi' || (q.kind as string) === 'hanzi-to-image').toBe(false);
       if (q.options) {
         const labels = new Set(q.options.map((o) => o.label));
         expect(labels.size).toBe(q.options.length);
-        const svgs = q.options.map((o) => o.illustration).filter(Boolean);
-        expect(new Set(svgs).size).toBe(svgs.length);
         expect(q.options.filter((o) => o.isCorrect)).toHaveLength(1);
       }
     }
