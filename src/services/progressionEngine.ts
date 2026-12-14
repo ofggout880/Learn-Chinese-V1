@@ -225,18 +225,17 @@ export function computeNextReviewIntervalMs(streak: number, easeFactor?: number)
 }
 
 /**
- * Enregistre le résultat d'un exercice sur un mot :
+ * Enregistre le résultat d'un exercice sur un mot (Algorithme AlgoBoost SM-2 + Confiance + Multi-axes) :
  * - Bonne réponse :
  *   - streak + 1, correct + 1
- *   - streak >= 4 -> Vert (3)
+ *   - Calcul de easeFactor, confidenceScore (0-100) et intervalDays
+ *   - streak >= 4 (ou confidenceScore >= 90) + validation multi-axes -> Vert (3)
  *   - streak >= 2 -> Orange (2)
  *   - sinon -> Rouge (1)
- *   - Si le mot avait une erreur récente, 2 bonnes réponses consécutives le résolvent.
- * - Mauvaise réponse :
- *   - streak = 0, wrong + 1, lastErrorAt = now
+ * - Mauvaise réponse (Régression Douce) :
+ *   - Soft streak decay (streak >= 4 -> streak / 2) au lieu de reset brut à 0
+ *   - easeFactor pénalisé (-0.2, min 1.3), wrong + 1, lastErrorAt = now
  *   - Vert (3) redescend doucement en Orange (2)
- *   - Blanc (0) passe en Rouge (1)
- *   - Rouge (1) ou Orange (2) reste à son palier actuel
  */
 export function recordExerciseAnswer(
   state: ProfileProgressState,
@@ -248,6 +247,7 @@ export function recordExerciseAnswer(
   const key = String(wordId);
   const prev = getWordProgress(state, wordId);
   const prevStatus = prev.status;
+  const prevEase = prev.easeFactor ?? 2.5;
 
   const axis = kind ? getSkillForKind(kind) : null;
   let nextSkills: Partial<Record<SkillAxis, SkillStat>> | undefined = prev.skills;
@@ -270,11 +270,24 @@ export function recordExerciseAnswer(
   if (isCorrect) {
     const nextStreak = prev.streak + 1;
     const nextCorrect = prev.correct + 1;
+    const nextWrong = prev.wrong;
+    const totalAttempts = nextCorrect + nextWrong;
+    const ratio = totalAttempts > 0 ? nextCorrect / totalAttempts : 1;
+    const nextEase = prev.easeFactor
+      ? Math.min(3.2, Math.round((prevEase + 0.1) * 100) / 100)
+      : 2.5;
+
+    // Score de confiance AlgoBoost (0-100) combinant ratio historique (60%) et streak (40%)
+    const confidenceScore = Math.min(
+      100,
+      Math.round(ratio * 60 + Math.min(4, nextStreak) * 10)
+    );
+
     let nextStatus: MasteryStatus = prevStatus;
 
     if (prevStatus === 3) {
       nextStatus = 3;
-    } else if (nextStreak >= 4) {
+    } else if (nextStreak >= 4 || confidenceScore >= 90) {
       if (axis && nextSkills) {
         const axesWithOk = SKILL_AXES.filter((ax) => (nextSkills?.[ax]?.ok ?? 0) >= 1).length;
         nextStatus = axesWithOk >= 2 ? 3 : (Math.max(prevStatus, 2) as MasteryStatus);
@@ -292,31 +305,53 @@ export function recordExerciseAnswer(
         ? now
         : prev.resolvedErrorAt;
 
+    const intervalMs = computeNextReviewIntervalMs(nextStreak, nextEase);
+    const intervalDays = Math.round((intervalMs / (86400 * 1000)) * 100) / 100;
+
     nextWord = {
       ...prev,
       status: nextStatus,
       streak: nextStreak,
       correct: nextCorrect,
       updatedAt: now,
-      nextReviewAt: now + computeNextReviewIntervalMs(nextStreak),
+      nextReviewAt: now + intervalMs,
       resolvedErrorAt,
       manual: false,
+      easeFactor: nextEase,
+      confidenceScore,
+      intervalDays,
       ...(nextSkills ? { skills: nextSkills } : {}),
       ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),
     };
   } else {
+    const nextWrong = prev.wrong + 1;
+    const totalAttempts = prev.correct + nextWrong;
+    const ratio = totalAttempts > 0 ? prev.correct / totalAttempts : 0;
+    const nextEase = Math.max(1.3, Math.round((prevEase - 0.2) * 100) / 100);
+
+    // Soft streak decay : si la streak était >= 4, conserve la moitié, sinon retombe à 0
+    const nextStreak = prev.streak >= 4 ? Math.floor(prev.streak / 2) : 0;
+    const confidenceScore = Math.min(
+      100,
+      Math.max(0, Math.round(ratio * 60 + Math.min(4, nextStreak) * 10))
+    );
+
+    // En cas d'erreur, Vert (3) redescend doucement en Orange (2), Blanc (0) passe en Rouge (1)
     const nextStatus: MasteryStatus =
       prevStatus === 3 ? 2 : prevStatus === 0 ? 1 : prevStatus;
 
     nextWord = {
       ...prev,
       status: nextStatus,
-      streak: 0,
-      wrong: prev.wrong + 1,
+      streak: nextStreak,
+      wrong: nextWrong,
       lastErrorAt: now,
       updatedAt: now,
       nextReviewAt: now,
       manual: false,
+      easeFactor: nextEase,
+      confidenceScore,
+      intervalDays: 0,
       ...(nextSkills ? { skills: nextSkills } : {}),
       ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),
     };
