@@ -42,6 +42,7 @@ interface ExercisesViewProps {
   progress: ProfileProgressState;
   pendingRequest: { source: QuizSource; format: QuizFormatFilter } | null;
   onConsumePendingRequest: () => void;
+  onSessionActiveChange?: (active: boolean) => void;
   onAnswerWord: (wordId: number, isCorrect: boolean, kind?: string) => { prevStatus: MasteryStatus; nextStatus: MasteryStatus };
   onCompleteSession: () => void;
   onOpenNotes: (noteId?: string | null) => void;
@@ -118,6 +119,7 @@ export function ExercisesView({
   progress,
   pendingRequest,
   onConsumePendingRequest,
+  onSessionActiveChange,
   onAnswerWord,
   onCompleteSession,
   onOpenNotes,
@@ -160,6 +162,16 @@ export function ExercisesView({
   const [skippedCount, setSkippedCount] = useState(0);
   const [playingPath, setPlayingPath] = useState<string | null>(null);
   const [showPromptPinyin, setShowPromptPinyin] = useState(false);
+  const [formatsExpanded, setFormatsExpanded] = useState(false);
+
+  const isSessionActive = questions.length > 0 && qIndex < questions.length;
+  useEffect(() => {
+    onSessionActiveChange?.(isSessionActive);
+  }, [isSessionActive, onSessionActiveChange]);
+
+  useEffect(() => {
+    return () => onSessionActiveChange?.(false);
+  }, [onSessionActiveChange]);
 
   useEffect(() => {
     return audioPlayer.subscribe(setPlayingPath);
@@ -756,7 +768,13 @@ export function ExercisesView({
 
           {currentQuestion.options && (
             <div
-              className={`quiz-options-grid ${currentQuestion.kind === 'true-false' ? 'is-true-false' : ''}`}
+              className={`quiz-options-grid ${
+                currentQuestion.kind === 'true-false'
+                  ? 'is-true-false'
+                  : currentQuestion.kind !== 'dialogue' && !currentQuestion.kind.endsWith('-to-fr')
+                    ? 'is-compact-2col'
+                    : ''
+              }`}
             >
               {currentQuestion.options.map((opt) => {
                 let stateClass = '';
@@ -1103,7 +1121,7 @@ export function ExercisesView({
           )}
 
           {answeredCorrect !== null && (
-            <div className={`alert-banner section-gap ${answeredCorrect ? 'is-success' : 'is-error'}`}>
+            <div className={`alert-banner section-gap quiz-feedback-dock ${answeredCorrect ? 'is-success' : 'is-error'}`}>
               <div className="level-row-head">
                 <div className="toolbar-row" style={{ marginBottom: 0 }}>
                   {answeredCorrect ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
@@ -1427,6 +1445,19 @@ export function ExercisesView({
           </div>
         )}
 
+        <div className="quiz-quick-start-bar mobile-only">
+          <button
+            type="button"
+            className="btn btn-primary quiz-quick-start-btn"
+            aria-label="Lancer rapidement"
+            disabled={!canLaunch}
+            onClick={handleLaunchConfigured}
+          >
+            <Play size={16} />
+            <span>Lancer la session ({effectiveCount} questions)</span>
+          </button>
+        </div>
+
         <div className="divider-band form-stack">
           <div className="level-row-head" style={{ marginBottom: 0 }}>
             <p className="section-heading" style={{ marginBottom: 0 }}>
@@ -1437,73 +1468,97 @@ export function ExercisesView({
             </span>
           </div>
 
-          <div className="quiz-presets-row">
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setSelectedExercises(ALL_SELECTABLE_EXERCISES)}
-            >
-              Tout cocher (Mix)
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() =>
-                setSelectedExercises(['audio-to-pinyin', 'audio-to-hanzi', 'audio-to-fr'])
-              }
-            >
-              Audio uniquement
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => setSelectedExercises(['sentence-cloze', 'sentence-order', 'dialogue'])}
-            >
-              Phrases uniquement
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() =>
-                setSelectedExercises(['hanzi-to-pinyin', 'hanzi-to-fr', 'fr-to-hanzi'])
-              }
-            >
-              Caractères & Pinyin
-            </button>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() =>
-                setSelectedExercises(['pair-match', 'char-build', 'tone-pick', 'true-false', 'dialogue'])
-              }
-            >
-              Jeux & Défis
-            </button>
-          </div>
+          <button
+            type="button"
+            className="btn btn-sm quiz-formats-accordion-btn mobile-only"
+            aria-expanded={formatsExpanded}
+            onClick={() => setFormatsExpanded((v) => !v)}
+          >
+            <span>
+              {formatsExpanded
+                ? 'Masquer les 14 formats'
+                : `Personnaliser les 14 formats (${selectedExercises.length}/${EXERCISE_TYPE_CATALOG.length})`}
+            </span>
+          </button>
 
-          <div className="quiz-exercises-grid" role="group" aria-label="Types d'exercices">
-            {EXERCISE_TYPE_CATALOG.map((item) => {
-              const checked = selectedExercises.includes(item.id);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={checked}
-                  className={`quiz-exercise-toggle ${checked ? 'is-checked' : ''}`}
-                  onClick={() => toggleExercise(item.id)}
-                >
-                  <span className="quiz-check-box" aria-hidden="true">
-                    {checked && <Check size={12} />}
-                  </span>
-                  <span>
-                    <strong>{item.label}</strong>
-                    <span className="page-desc" style={{ display: 'block' }}>
-                      {item.desc}
+          <div className={`quiz-exercises-collapse ${formatsExpanded ? 'is-expanded' : ''}`}>
+            <div className="quiz-presets-row">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setSelectedExercises(ALL_SELECTABLE_EXERCISES);
+                  setFormatsExpanded(true);
+                }}
+              >
+                Tout cocher (Mix)
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setSelectedExercises(['audio-to-pinyin', 'audio-to-hanzi', 'audio-to-fr']);
+                  setFormatsExpanded(true);
+                }}
+              >
+                Audio uniquement
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setSelectedExercises(['sentence-cloze', 'sentence-order', 'dialogue']);
+                  setFormatsExpanded(true);
+                }}
+              >
+                Phrases uniquement
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setSelectedExercises(['hanzi-to-pinyin', 'hanzi-to-fr', 'fr-to-hanzi']);
+                  setFormatsExpanded(true);
+                }}
+              >
+                Caractères & Pinyin
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setSelectedExercises(['pair-match', 'char-build', 'tone-pick', 'true-false', 'dialogue']);
+                  setFormatsExpanded(true);
+                }}
+              >
+                Jeux & Défis
+              </button>
+            </div>
+
+            <div className="quiz-exercises-grid" role="group" aria-label="Types d'exercices">
+              {EXERCISE_TYPE_CATALOG.map((item) => {
+                const checked = selectedExercises.includes(item.id);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={checked}
+                    className={`quiz-exercise-toggle ${checked ? 'is-checked' : ''}`}
+                    onClick={() => toggleExercise(item.id)}
+                  >
+                    <span className="quiz-check-box" aria-hidden="true">
+                      {checked && <Check size={12} />}
                     </span>
-                  </span>
-                </button>
-              );
-            })}
+                    <span>
+                      <strong>{item.label}</strong>
+                      <span className="page-desc" style={{ display: 'block' }}>
+                        {item.desc}
+                      </span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

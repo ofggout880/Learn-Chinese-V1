@@ -1,5 +1,5 @@
 import { ArrowLeft, BookMarked, CheckCircle2, ChevronLeft, ChevronRight, Play, Volume2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExampleSentenceBlock } from '../components/ExampleSentenceBlock';
 import type { DetailTarget } from '../components/WordDetailModal';
 import { audioPlayer } from '../services/audioPlayer';
@@ -70,6 +70,7 @@ export function ParcoursView({
   const [activeUnit, setActiveUnit] = useState<HskUnit | null>(null);
   const [cardIndex, setCardIndex] = useState(0);
   const [playingPath, setPlayingPath] = useState<string | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     return audioPlayer.subscribe(setPlayingPath);
@@ -96,6 +97,23 @@ export function ParcoursView({
   const base = (import.meta.env?.BASE_URL as string | undefined) || './';
   const normBase = base.endsWith('/') ? base : `${base}/`;
   const activeNotes = useMemo(() => getActiveStudyNotes(progress), [progress]);
+
+  const resumeUnitInfo = useMemo(() => {
+    let firstIncomplete: { unit: HskUnit; known: number; total: number } | null = null;
+    for (const u of HSK_UNITS) {
+      const words = getWordsForUnit(u.id);
+      const counts = countWordStatuses(words, progress);
+      if (counts[3] < words.length) {
+        if (!firstIncomplete) {
+          firstIncomplete = { unit: u, known: counts[3], total: words.length };
+        }
+        if (counts[1] + counts[2] + counts[3] > 0) {
+          return { unit: u, known: counts[3], total: words.length };
+        }
+      }
+    }
+    return firstIncomplete;
+  }, [progress]);
 
   if (activeUnit && currentWord) {
     const status = getWordStatus(progress, currentWord.id);
@@ -191,7 +209,32 @@ export function ParcoursView({
           )}
         </div>
 
-        <article className="surface-panel">
+        <article
+          key={currentWord.id}
+          className="surface-panel flashcard-card-anim"
+          onTouchStart={(e) => {
+            const t = e.touches[0];
+            if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
+          }}
+          onTouchEnd={(e) => {
+            const start = touchStartRef.current;
+            touchStartRef.current = null;
+            const t = e.changedTouches[0];
+            if (!start || !t) return;
+            const dx = t.clientX - start.x;
+            const dy = t.clientY - start.y;
+            if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+              if (dx < 0 && cardIndex < unitWords.length - 1) {
+                setCardIndex((i) => Math.min(unitWords.length - 1, i + 1));
+              } else if (dx > 0 && cardIndex > 0) {
+                setCardIndex((i) => Math.max(0, i - 1));
+              }
+            }
+          }}
+        >
+          <p className="page-desc mobile-only flashcard-swipe-hint">
+            Glisse à gauche ou à droite pour changer de fiche
+          </p>
           <div className="flashcard-body">
             <div>
               <h1 className="hanzi-hero">{currentWord.hanzi}</h1>
@@ -296,6 +339,15 @@ export function ParcoursView({
               <span>Précédent</span>
             </button>
 
+            <button
+              type="button"
+              className={`icon-audio-btn mobile-only-inline ${playingPath === currentWord.audio ? 'is-playing' : ''}`}
+              aria-label="Écouter la fiche"
+              onClick={() => audioPlayer.play(currentWord.audio, currentWord.hanzi)}
+            >
+              <Volume2 size={16} />
+            </button>
+
             {cardIndex < unitWords.length - 1 ? (
               <button
                 type="button"
@@ -371,6 +423,40 @@ export function ParcoursView({
           </p>
         </div>
       </div>
+
+      {resumeUnitInfo && (
+        <section className="surface-panel parcours-resume-card" aria-label="Reprendre le palier en cours">
+          <div className="parcours-resume-info">
+            <span className="mobile-hero-badge">En cours</span>
+            <strong className="parcours-resume-title">
+              HSK {resumeUnitInfo.unit.level} · {resumeUnitInfo.unit.title}
+            </strong>
+            <span className="page-desc tabular-num">
+              {resumeUnitInfo.known}/{resumeUnitInfo.total} mots connus
+            </span>
+          </div>
+          <div className="parcours-resume-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                setActiveUnit(resumeUnitInfo.unit);
+                setCardIndex(0);
+              }}
+            >
+              Reprendre les fiches
+            </button>
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => onLaunchQuiz({ type: 'unit', unitId: resumeUnitInfo.unit.id }, 'mix')}
+            >
+              <Play size={14} />
+              <span>Quiz</span>
+            </button>
+          </div>
+        </section>
+      )}
 
       <div className="toolbar-row parcours-filter-row">
         <div className="seg-group parcours-level-seg" role="group" aria-label="Niveau HSK">

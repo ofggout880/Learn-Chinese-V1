@@ -72,6 +72,13 @@ export function App() {
   const [pendingQuiz, setPendingQuiz] = useState<{ source: QuizSource; format: QuizFormatFilter } | null>(null);
   const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
+  const [quizFocusActive, setQuizFocusActive] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'exercices') {
+      setQuizFocusActive(false);
+    }
+  }, [activeTab]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -237,7 +244,7 @@ export function App() {
   };
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${quizFocusActive && activeTab === 'exercices' ? 'is-quiz-focus' : ''}`}>
       <AppHeader
         activeTab={activeTab}
         onTabChange={handleTabChange}
@@ -282,6 +289,7 @@ export function App() {
             progress={currentProgress}
             pendingRequest={pendingQuiz}
             onConsumePendingRequest={() => setPendingQuiz(null)}
+            onSessionActiveChange={setQuizFocusActive}
             onAnswerWord={(wordId, isCorrect, kind) => {
               let shift = { prevStatus: 0 as MasteryStatus, nextStatus: 0 as MasteryStatus };
               updateCurrentProfile((prev) => {

@@ -306,4 +306,115 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
     expect(bottomSection.querySelector('.mobile-cat-list')).toBeNull();
     expect(bottomSection.querySelector('[aria-label="Filtrer par statut mobile"]')).not.toBeNull();
   });
+
+  it('priorise dynamiquement la Carte Héros du Dashboard et active le Mode Focus Quiz + Swipe Flashcards', () => {
+    // 1. Sans mot dû : Continuer le parcours est is-hero-cta
+    const emptyRender = render(
+      createElement(DashboardView, {
+        profileId: 'matthieu',
+        progress: createEmptyProfileState('matthieu'),
+        onNavigateTab: vi.fn(),
+        onLaunchQuiz: vi.fn(),
+        onOpenDetail: vi.fn(),
+      })
+    );
+    const continueBtn = screen.getByRole('button', { name: /Continuer le parcours/i });
+    expect(continueBtn.classList.contains('is-hero-cta')).toBe(true);
+    emptyRender.unmount();
+
+    // 2. Avec un mot dû : À réviser devient is-hero-cta
+    const dueState = createEmptyProfileState('matthieu');
+    dueState.words['1'] = {
+      status: 2,
+      streak: 1,
+      correct: 1,
+      wrong: 0,
+      updatedAt: Date.now() - 10_000,
+      nextReviewAt: Date.now() - 5_000,
+    };
+    const dueRender = render(
+      createElement(DashboardView, {
+        profileId: 'matthieu',
+        progress: dueState,
+        onNavigateTab: vi.fn(),
+        onLaunchQuiz: vi.fn(),
+        onOpenDetail: vi.fn(),
+      })
+    );
+    const dueBtn = screen.getByRole('button', { name: /À réviser \(1\)/i });
+    expect(dueBtn.classList.contains('is-hero-cta')).toBe(true);
+    dueRender.unmount();
+
+    // 3. ParcoursView : carte Reprendre + swipe gauche/droite sur flashcard
+    const parcoursRender = render(
+      createElement(ParcoursView, {
+        progress: createEmptyProfileState('matthieu'),
+        onDiscoverWord: vi.fn(),
+        onSetWordStatus: vi.fn(),
+        onLaunchQuiz: vi.fn(),
+        onOpenDetail: vi.fn(),
+        onOpenNotes: vi.fn(),
+        onSaveNote: vi.fn(),
+      })
+    );
+    expect(screen.getByLabelText('Reprendre le palier en cours')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /Reprendre les fiches/i }));
+    expect(screen.getByText(/1 sur /i)).toBeDefined();
+
+    const card = document.querySelector('.flashcard-card-anim')!;
+    fireEvent.touchStart(card, { touches: [{ clientX: 220, clientY: 100 }] });
+    fireEvent.touchEnd(card, { changedTouches: [{ clientX: 80, clientY: 105 }] });
+    expect(screen.getByText(/2 sur /i)).toBeDefined();
+    parcoursRender.unmount();
+
+    // 4. Mode Focus Quiz dans App : .app-shell reçoit is-quiz-focus quand une session démarre
+    window.location.hash = '#/exercices';
+    const appRender = render(createElement(App));
+    expect(document.querySelector('.app-shell')?.classList.contains('is-quiz-focus')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /Lancer rapidement/i }));
+    expect(document.querySelector('.app-shell')?.classList.contains('is-quiz-focus')).toBe(true);
+    appRender.unmount();
+    window.location.hash = '#/dashboard';
+  });
+
+  it('vérifie que Continuer le parcours, À réviser et Erreurs passées mènent bien aux vues et quiz attendus dans App', () => {
+    const dueAndErrState = createEmptyProfileState('matthieu');
+    dueAndErrState.words['1'] = {
+      status: 2,
+      streak: 0,
+      correct: 1,
+      wrong: 1,
+      updatedAt: Date.now() - 10_000,
+      lastErrorAt: Date.now() - 10_000,
+      nextReviewAt: Date.now() - 5_000,
+    };
+    window.localStorage.setItem(
+      'learn_chinese_profiles_v1',
+      JSON.stringify({ matthieu: dueAndErrState, agathe: createEmptyProfileState('agathe') })
+    );
+
+    window.location.hash = '#/dashboard';
+    const appRender = render(createElement(App));
+
+    // 1. Continuer le parcours -> ouvre Parcours & Fiches thématiques
+    fireEvent.click(screen.getByRole('button', { name: /Continuer le parcours/i }));
+    expect(screen.getByText(/Parcours & Fiches thématiques/i)).toBeDefined();
+
+    // Retour Dashboard puis clic sur À réviser (1) -> lance directement le quiz
+    fireEvent.click(screen.getAllByRole('button', { name: /Dashboard/i })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /À réviser \(1\)/i }));
+    expect(screen.getByText(/Question 1 sur /i)).toBeDefined();
+    expect(screen.getByText(/À réviser \(SRS\)/i)).toBeDefined();
+
+    // Quitter puis retour Dashboard puis clic sur Erreurs passées (1) -> lance directement le quiz
+    fireEvent.click(screen.getByRole('button', { name: /Quitter la session/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Dashboard/i })[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Erreurs passées \(1\)/i }));
+    expect(screen.getByText(/Question 1 sur /i)).toBeDefined();
+    expect(screen.getByText(/Erreurs passées/i)).toBeDefined();
+
+    appRender.unmount();
+    window.localStorage.removeItem('learn_chinese_profiles_v1');
+    window.location.hash = '#/dashboard';
+  });
 });

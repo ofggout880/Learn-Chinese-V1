@@ -98,6 +98,11 @@ export function DashboardView({
     progress.totalAnswers > 0
       ? Math.round((progress.totalCorrect / progress.totalAnswers) * 100)
       : 0;
+  const hasDue = dueIds.length > 0;
+  const globalPct = Math.round((globalCounts[3] / 1000) * 100);
+  const ringRadius = 22;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - globalCounts[3] / 1000);
 
   return (
     <div>
@@ -109,13 +114,17 @@ export function DashboardView({
           </p>
         </div>
         <div className="toolbar-row dashboard-cta-row">
-          <button type="button" className="btn btn-primary" onClick={() => onNavigateTab('parcours')}>
+          <button
+            type="button"
+            className={`btn ${!hasDue ? 'btn-primary is-hero-cta' : 'is-secondary-cta'}`}
+            onClick={() => onNavigateTab('parcours')}
+          >
             <BookOpen size={16} />
             <span>Continuer le parcours</span>
           </button>
           <button
             type="button"
-            className="btn"
+            className={`btn ${hasDue ? 'btn-primary is-hero-cta' : 'is-secondary-cta'}`}
             disabled={dueIds.length === 0}
             onClick={() => onLaunchQuiz({ type: 'due' }, 'mix')}
           >
@@ -124,7 +133,7 @@ export function DashboardView({
           </button>
           <button
             type="button"
-            className="btn"
+            className="btn is-secondary-cta"
             disabled={errorIds.length === 0}
             onClick={() => onLaunchQuiz({ type: 'errors' }, 'mix')}
           >
@@ -135,17 +144,36 @@ export function DashboardView({
       </div>
 
       <section className="mobile-only mobile-essential-wrap" aria-label="Essentiel mobile">
-        <div className="surface-panel mobile-essential-panel">
-          <div className="level-row-head">
-            <strong className="tabular-num">{globalCounts[3]} / 1 000 mots connus</strong>
-            <span className="tabular-num page-desc">
-              {accuracy}% précision ({progress.sessionsCompleted} sessions)
-            </span>
+        <div className="surface-panel mobile-essential-panel mobile-hero-card">
+          <div className="mobile-hero-top">
+            <div>
+              <span className="mobile-hero-badge">Session du jour</span>
+              <div className="mobile-hero-title tabular-num">
+                {globalCounts[3]} / 1 000 mots connus
+              </div>
+              <div className="tabular-num page-desc">
+                {accuracy}% précision ({progress.sessionsCompleted} sessions)
+              </div>
+            </div>
+            <div className="mobile-hero-ring" aria-hidden="true">
+              <svg width="54" height="54" viewBox="0 0 54 54">
+                <circle className="mobile-hero-ring-bg" cx="27" cy="27" r={ringRadius} />
+                <circle
+                  className="mobile-hero-ring-fill"
+                  cx="27"
+                  cy="27"
+                  r={ringRadius}
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                />
+              </svg>
+              <span className="mobile-hero-ring-pct tabular-num">{globalPct}%</span>
+            </div>
           </div>
           <div
             className="meter-track"
             role="progressbar"
-            aria-valuenow={Math.round((globalCounts[3] / 1000) * 100)}
+            aria-valuenow={globalPct}
             aria-valuemin={0}
             aria-valuemax={100}
           >

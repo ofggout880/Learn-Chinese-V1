@@ -45,6 +45,7 @@ export function MapView({
   const [interactionMode, setInteractionMode] = useState<'inspect' | 'paint'>('inspect');
   const [brushStatus, setBrushStatus] = useState<MasteryStatus>(3);
   const [undoSnapshot, setUndoSnapshot] = useState<ProfileProgressState | null>(null);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
   const wordStatusCounts = useMemo(() => {
     const counts: Record<MasteryStatus, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
@@ -183,7 +184,7 @@ export function MapView({
           )}
         </div>
 
-        <div className="toolbar-row section-gap">
+        <div className="toolbar-row section-gap map-primary-bar">
           <div className="seg-group" role="group" aria-label="Filtrer par niveau HSK">
             {(['all', 1, 2, 3] as const).map((lvl) => (
               <button
@@ -197,41 +198,53 @@ export function MapView({
             ))}
           </div>
 
-          {unitMode === 'words' && (
-            <select
-              className="select-control"
-              aria-label="Filtrer par catégorie"
-              value={catFilter}
-              onChange={(e) => setCatFilter(e.target.value)}
-            >
-              <option value="all">Toutes catégories</option>
-              {CATEGORIES.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <input
-            type="search"
-            className="input-control"
-            placeholder="Rechercher hanzi, pinyin, français…"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-
-          <label className="legend-item">
-            <input
-              type="checkbox"
-              checked={showPinyin}
-              onChange={(e) => setShowPinyin(e.target.checked)}
-            />
-            <span>Afficher pinyin</span>
-          </label>
+          <button
+            type="button"
+            className="btn btn-sm mobile-only-inline map-filters-toggle"
+            aria-expanded={mobileFiltersOpen}
+            onClick={() => setMobileFiltersOpen((v) => !v)}
+          >
+            {mobileFiltersOpen ? 'Masquer filtres' : 'Filtres & Marquage'}
+          </button>
         </div>
 
-        <div className="divider-band toolbar-row" style={{ marginBottom: 0 }}>
+        <div className={`map-secondary-controls ${mobileFiltersOpen ? 'is-expanded' : ''}`}>
+          <div className="toolbar-row" style={{ marginTop: 8 }}>
+            {unitMode === 'words' && (
+              <select
+                className="select-control"
+                aria-label="Filtrer par catégorie"
+                value={catFilter}
+                onChange={(e) => setCatFilter(e.target.value)}
+              >
+                <option value="all">Toutes catégories</option>
+                {CATEGORIES.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <input
+              type="search"
+              className="input-control"
+              placeholder="Rechercher hanzi, pinyin, français…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+
+            <label className="legend-item">
+              <input
+                type="checkbox"
+                checked={showPinyin}
+                onChange={(e) => setShowPinyin(e.target.checked)}
+              />
+              <span>Afficher pinyin</span>
+            </label>
+          </div>
+
+          <div className="divider-band toolbar-row" style={{ marginBottom: 0 }}>
           <div className="seg-group" role="group" aria-label="Mode d'interaction Map">
             <button
               type="button"
@@ -286,6 +299,7 @@ export function MapView({
               )}
             </>
           )}
+        </div>
         </div>
       </section>
 
