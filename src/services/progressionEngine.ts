@@ -208,14 +208,20 @@ export function setCharStatusManual(
   return next;
 }
 
-export function computeNextReviewIntervalMs(streak: number): number {
+export function computeNextReviewIntervalMs(streak: number, easeFactor?: number): number {
   if (streak <= 0) return 0;
-  if (streak === 1) return 4 * 3600_000;
-  if (streak === 2) return 16 * 3600_000;
-  if (streak === 3) return 2 * 86400_000;
-  if (streak === 4) return 5 * 86400_000;
-  if (streak === 5) return 12 * 86400_000;
-  return 25 * 86400_000;
+  let baseMs = 0;
+  if (streak === 1) baseMs = 4 * 3600_000;
+  else if (streak === 2) baseMs = 16 * 3600_000;
+  else if (streak === 3) baseMs = 2 * 86400_000;
+  else if (streak === 4) baseMs = 5 * 86400_000;
+  else if (streak === 5) baseMs = 12 * 86400_000;
+  else baseMs = 25 * 86400_000;
+
+  if (typeof easeFactor === 'number') {
+    return Math.round(baseMs * (easeFactor / 2.5));
+  }
+  return baseMs;
 }
 
 /**

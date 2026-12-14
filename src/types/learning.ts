@@ -106,6 +106,9 @@ export interface WordProgress {
   manual?: boolean;
   skills?: Partial<Record<SkillAxis, SkillStat>>;
   recentKinds?: string[];
+  easeFactor?: number;
+  confidenceScore?: number;
+  intervalDays?: number;
 }
 
 export interface CharOverride {
