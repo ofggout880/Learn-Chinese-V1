@@ -2,6 +2,7 @@ import { AlertTriangle, Check, CheckCircle2, Clock, Eye, EyeOff, Play, Plus, Rot
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExampleSentenceBlock } from '../components/ExampleSentenceBlock';
 import { audioPlayer } from '../services/audioPlayer';
+import { getCharGlossaryEntry, getOutOfLevelChars } from '../services/charGlossary';
 import {
   CATEGORIES,
   HSK_UNITS,
@@ -98,6 +99,20 @@ const TONE_CHOICES: Array<{ tone: 0 | 1 | 2 | 3 | 4; label: string; name: string
   { tone: 4, label: '4 ˋ', name: '4e ton' },
   { tone: 0, label: 'Neutre ·', name: 'ton neutre' },
 ];
+
+function renderHanziWithUnknownHighlight(text: string, maxLevel: number) {
+  return Array.from(text).map((ch, idx) => {
+    const entry = getCharGlossaryEntry(ch);
+    if (entry && entry.level > maxLevel) {
+      return (
+        <span key={idx} className="char-unknown-orange">
+          {ch}
+        </span>
+      );
+    }
+    return ch;
+  });
+}
 
 export function ExercisesView({
   progress,
@@ -554,6 +569,23 @@ export function ExercisesView({
                   : 'Mes acquis'
       : null;
 
+    const activeTextsForGlossary =
+      currentQuestion.kind === 'dialogue' && currentQuestion.dialogue
+        ? [
+            currentQuestion.dialogue.speakerA.hanzi,
+            currentQuestion.dialogue.speakerB.hanzi,
+            ...currentQuestion.dialogue.distractors.map((d) => d.hanzi),
+          ]
+        : currentQuestion.kind === 'sentence-cloze' || currentQuestion.kind === 'sentence-order'
+          ? [currentQuestion.promptMain, currentQuestion.sentence?.hanzi || '']
+          : [];
+
+    const outOfLevelChars =
+      activeTextsForGlossary.length > 0
+        ? getOutOfLevelChars(activeTextsForGlossary, currentQuestion.word.level)
+        : [];
+    const hasOutOfLevel = outOfLevelChars.length > 0;
+
     return (
       <div className="quiz-shell">
         <div className="level-row-head quiz-top-bar">
@@ -586,7 +618,9 @@ export function ExercisesView({
                       : 'hanzi-hero'
                 }
               >
-                {currentQuestion.promptMain}
+                {currentQuestion.kind === 'sentence-cloze' && hasOutOfLevel
+                  ? renderHanziWithUnknownHighlight(currentQuestion.promptMain, currentQuestion.word.level)
+                  : currentQuestion.promptMain}
               </h2>
             )}
 
@@ -602,7 +636,7 @@ export function ExercisesView({
                 const turn = turnKey === 'A' ? d.speakerA : d.speakerB;
                 const isMissing = d.missingTurn === turnKey;
                 const showPinyinInBubble =
-                  !currentQuestion.hintPinyin || showPromptPinyin || answeredCorrect !== null;
+                  hasOutOfLevel || !currentQuestion.hintPinyin || showPromptPinyin || answeredCorrect !== null;
 
                 return (
                   <div
@@ -618,7 +652,11 @@ export function ExercisesView({
                       </div>
                     ) : (
                       <>
-                        <div className="dialogue-hanzi">{turn.hanzi}</div>
+                        <div className="dialogue-hanzi">
+                          {hasOutOfLevel
+                            ? renderHanziWithUnknownHighlight(turn.hanzi, currentQuestion.word.level)
+                            : turn.hanzi}
+                        </div>
                         {(isMissing || showPinyinInBubble) && (
                           <div className="dialogue-pinyin">{turn.pinyin}</div>
                         )}
@@ -643,16 +681,18 @@ export function ExercisesView({
             currentQuestion.kind !== 'hanzi-to-pinyin' &&
             (currentQuestion.kind === 'sentence-order' || currentQuestion.hintPinyin ? (
               <div className="toolbar-row" style={{ marginTop: 8 }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  aria-expanded={showPromptPinyin}
-                  onClick={() => setShowPromptPinyin((v) => !v)}
-                >
-                  {showPromptPinyin ? <EyeOff size={14} /> : <Eye size={14} />}
-                  <span>{showPromptPinyin ? 'Masquer le pinyin' : 'Afficher le pinyin'}</span>
-                </button>
-                {showPromptPinyin && currentQuestion.kind !== 'dialogue' && (
+                {!(hasOutOfLevel && currentQuestion.kind !== 'dialogue') && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-expanded={showPromptPinyin}
+                    onClick={() => setShowPromptPinyin((v) => !v)}
+                  >
+                    {showPromptPinyin ? <EyeOff size={14} /> : <Eye size={14} />}
+                    <span>{showPromptPinyin ? 'Masquer le pinyin' : 'Afficher le pinyin'}</span>
+                  </button>
+                )}
+                {(showPromptPinyin || hasOutOfLevel) && currentQuestion.kind !== 'dialogue' && (
                   <span className="sentence-pinyin">
                     {currentQuestion.hintPinyin || currentQuestion.promptSub}
                   </span>
@@ -661,6 +701,23 @@ export function ExercisesView({
             ) : currentQuestion.kind !== 'dialogue' ? (
               <p className="page-desc">{currentQuestion.promptSub}</p>
             ) : null)}
+
+          {hasOutOfLevel && (
+            <div className="unknown-chars-glossary" aria-label="Lexique des caractères hors niveau">
+              <div className="unknown-chars-glossary-title">
+                Aide — Caractères hors HSK {currentQuestion.word.level} :
+              </div>
+              <div className="unknown-chars-glossary-list">
+                {outOfLevelChars.map((entry) => (
+                  <span key={entry.char} className="unknown-chars-glossary-item">
+                    <span className="char-unknown-orange">{entry.char}</span>
+                    <span className="unknown-chars-glossary-pinyin">{entry.pinyin}</span>
+                    <span>: {entry.fr}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {currentQuestion.audioPath && (
             <div className="toolbar-row" style={{ marginTop: 12 }}>
@@ -721,8 +778,16 @@ export function ExercisesView({
                             : 'quiz-option-hanzi'
                       }
                     >
-                      {opt.label}
+                      {currentQuestion.kind === 'dialogue' && hasOutOfLevel
+                        ? renderHanziWithUnknownHighlight(opt.label, currentQuestion.word.level)
+                        : opt.label}
                     </span>
+                    {answeredCorrect === null &&
+                      currentQuestion.kind === 'dialogue' &&
+                      hasOutOfLevel &&
+                      opt.pinyin && (
+                        <span className="dialogue-option-pinyin">{opt.pinyin}</span>
+                      )}
                     {answeredCorrect !== null && opt.sublabel && (
                       <span className="page-desc">{opt.sublabel}</span>
                     )}

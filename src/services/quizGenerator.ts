@@ -15,6 +15,7 @@ import {
   getWordStatus,
 } from './progressionEngine';
 import { SKILL_BY_KIND } from './skillAxes';
+import { isCjkChar } from './charGlossary';
 
 export type QuizSource =
   | { type: 'unit'; unitId: string; interleave?: boolean }
@@ -172,6 +173,7 @@ export function expandSelectableExercises(ids: SelectableExerciseId[]): Question
 export interface QuizOption {
   id: string;
   label: string;
+  pinyin?: string;
   sublabel?: string;
   illustration?: string;
   isCorrect: boolean;
@@ -753,12 +755,14 @@ function buildDialogueQuestion(
     {
       id: `${dialogue.id}-ok`,
       label: targetTurn.hanzi,
+      pinyin: targetTurn.pinyin,
       sublabel: `${targetTurn.pinyin} — ${targetTurn.fr}`,
       isCorrect: true,
     },
     ...dialogue.distractors.map((d, idx) => ({
       id: `${dialogue.id}-d${idx}`,
       label: d.hanzi,
+      pinyin: d.pinyin,
       sublabel: `${d.pinyin} — ${d.fr}`,
       isCorrect: false,
     })),
@@ -1366,6 +1370,80 @@ export function generateQuizSession(params: {
   const usedDialogueIds = new Set<string>();
   let prevKind: QuestionKind | null = null;
 
+  const levelCharsCache = new Map<number, Set<string>>();
+  const getLevelChars = (maxLevel: number): Set<string> => {
+    let cached = levelCharsCache.get(maxLevel);
+    if (!cached) {
+      cached = new Set<string>();
+      for (const w of allWords) {
+        if (w.level <= maxLevel) {
+          for (const ch of Array.from(w.hanzi)) {
+            if (isCjkChar(ch)) cached.add(ch);
+          }
+        }
+      }
+      levelCharsCache.set(maxLevel, cached);
+    }
+    return cached;
+  };
+
+  const userKnownChars = new Set<string>();
+  for (const w of pool) {
+    for (const ch of Array.from(w.hanzi)) {
+      if (isCjkChar(ch)) userKnownChars.add(ch);
+    }
+  }
+  for (const w of allWords) {
+    if (getWordStatus(progress, w.id) >= 1) {
+      for (const ch of Array.from(w.hanzi)) {
+        if (isCjkChar(ch)) userKnownChars.add(ch);
+      }
+    }
+  }
+
+  const scoreTexts = (texts: string[], wordLevel: number) => {
+    const levelChars = getLevelChars(wordLevel);
+    const distinct = new Set<string>();
+    for (const t of texts) {
+      for (const ch of Array.from(t)) {
+        if (isCjkChar(ch)) distinct.add(ch);
+      }
+    }
+    if (distinct.size === 0) return { outOfLevelCount: 0, knownRatio: 1 };
+    let outOfLevelCount = 0;
+    let knownCount = 0;
+    for (const ch of distinct) {
+      if (!levelChars.has(ch)) outOfLevelCount += 1;
+      if (userKnownChars.has(ch)) knownCount += 1;
+    }
+    return {
+      outOfLevelCount,
+      knownRatio: knownCount / distinct.size,
+    };
+  };
+
+  const getDialogueTexts = (d: HskDialogue): string[] => [
+    d.speakerA.hanzi,
+    d.speakerB.hanzi,
+    ...d.distractors.map((x) => x.hanzi),
+  ];
+
+  const pickBestByFamiliarity = <T,>(items: T[], getTexts: (item: T) => string[], wordLevel: number): T => {
+    const scored = items.map((item) => ({
+      item,
+      ...scoreTexts(getTexts(item), wordLevel),
+    }));
+    scored.sort((a, b) => {
+      if (a.outOfLevelCount !== b.outOfLevelCount) return a.outOfLevelCount - b.outOfLevelCount;
+      return b.knownRatio - a.knownRatio;
+    });
+    const best = scored[0];
+    const ties = scored.filter(
+      (s) => s.outOfLevelCount === best.outOfLevelCount && Math.abs(s.knownRatio - best.knownRatio) < 0.05
+    );
+    return ties[Math.floor(Math.random() * ties.length)].item;
+  };
+
   const pickSentenceForKind = (
     kind: QuestionKind,
     word: HskWord,
@@ -1376,30 +1454,43 @@ export function generateQuizSession(params: {
       if (eligible.length === 0) return undefined;
       const unused = eligible.filter((s) => !usedSentenceIds.has(s.id));
       const list = unused.length > 0 ? unused : eligible;
-      return list[Math.floor(Math.random() * list.length)];
+      return pickBestByFamiliarity(list, (s) => [s.hanzi], word.level);
     }
     if (kind === 'sentence-order') {
       const eligible = candidates.filter((s) => isSentenceOrderEligible(s));
       if (eligible.length === 0) return undefined;
       const unused = eligible.filter((s) => !usedSentenceIds.has(s.id));
       const list = unused.length > 0 ? unused : eligible;
-      return list[Math.floor(Math.random() * list.length)];
+      return pickBestByFamiliarity(list, (s) => [s.hanzi], word.level);
     }
     return (word.sentenceId ? sentencesById.get(word.sentenceId) : undefined) || candidates[0];
   };
 
-  const pickDialogueForWord = (dialogues: HskDialogue[]): HskDialogue | undefined => {
+  const pickDialogueForWord = (word: HskWord, dialogues: HskDialogue[]): HskDialogue | undefined => {
     if (dialogues.length === 0) return undefined;
     const unused = dialogues.filter((d) => !usedDialogueIds.has(d.id));
-    const list = unused.length > 0 ? unused : dialogues;
-    return list[Math.floor(Math.random() * list.length)];
+    if (unused.length > 0) {
+      return pickBestByFamiliarity(unused, getDialogueTexts, word.level);
+    }
+    const anyUnused = HSK_DIALOGUES.filter(
+      (d) => !usedDialogueIds.has(d.id) && d.level <= word.level
+    );
+    if (anyUnused.length > 0) {
+      return pickBestByFamiliarity(anyUnused, getDialogueTexts, word.level);
+    }
+    return pickBestByFamiliarity(dialogues, getDialogueTexts, word.level);
   };
 
   for (let i = 0; i < chosenWords.length; i += 1) {
     const word = chosenWords[i];
     const uid = `q-${i}-${word.id}-${Math.random().toString(36).slice(2, 7)}`;
     const candidates = getCandidateSentences(word);
-    const dialogueCandidates = getCandidateDialogues(word);
+    const rawDialogueCandidates = getCandidateDialogues(word);
+    const levelDialogueCandidates = rawDialogueCandidates.filter((d) => {
+      const s = scoreTexts(getDialogueTexts(d), word.level);
+      return s.outOfLevelCount === 0 && s.knownRatio >= 0.65;
+    });
+    const dialogueCandidates = hasCustomKinds ? rawDialogueCandidates : levelDialogueCandidates;
     const hidePinyin = getWordStatus(progress, word.id) >= 2;
 
     let allowedKinds: QuestionKind[] = [];
@@ -1489,7 +1580,7 @@ export function generateQuizSession(params: {
     for (const candidateKind of rankedKinds) {
       const chosenSent = pickSentenceForKind(candidateKind, word, candidates);
       const chosenDialogue =
-        candidateKind === 'dialogue' ? pickDialogueForWord(dialogueCandidates) : undefined;
+        candidateKind === 'dialogue' ? pickDialogueForWord(word, dialogueCandidates) : undefined;
       q = buildQuestionByKind(
         candidateKind,
         uid,

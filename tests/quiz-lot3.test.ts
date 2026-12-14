@@ -322,4 +322,45 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
       'mix'
     );
   });
+
+  it('filtre les dialogues hors-niveau en mode mixte HSK 1 et affiche orange + pinyin + lexique si un caractère hors HSK 1 apparaît', () => {
+    // En mode mixte sur le tout premier palier HSK 1, aucun dialogue hors HSK 1 ne doit sortir
+    const mixHsk1 = generateQuizSession({
+      source: { type: 'unit', unitId: 'hsk1-greetings-1' },
+      format: 'mix',
+      count: 20,
+      allWords: HSK_WORDS,
+      sentencesById,
+      sentencesByWordId,
+      dialoguesByWordId,
+      progress: createEmptyProfileState('matthieu'),
+    });
+    expect(mixHsk1.some((q) => q.kind === 'dialogue')).toBe(false);
+
+    // En mode dialogue explicite sur HSK 1 avec caractères hors HSK 1, l'UI affiche orange + pinyin + lexique
+    const view = render(
+      createElement(ExercisesView, {
+        progress: createEmptyProfileState('matthieu'),
+        pendingRequest: null,
+        onConsumePendingRequest: vi.fn(),
+        onAnswerWord: vi.fn(() => ({ prevStatus: 0 as const, nextStatus: 1 as const })),
+        onCompleteSession: vi.fn(),
+        onOpenNotes: vi.fn(),
+        onSaveNote: vi.fn(),
+      })
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Audio uniquement/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Audio vers Pinyin/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Audio vers Symbole/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Audio vers Français/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Mini-dialogues/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Démarrer le quiz/i }));
+
+    // Vérifie la présence d'au moins un caractère orange, du lexique d'aide et du pinyin affiché d'office
+    expect(screen.getByLabelText('Lexique des caractères hors niveau')).toBeDefined();
+    expect(document.querySelectorAll('.char-unknown-orange').length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('.dialogue-pinyin').length).toBeGreaterThan(0);
+    expect(document.querySelectorAll('.dialogue-option-pinyin').length).toBeGreaterThan(0);
+    view.unmount();
+  });
 });
