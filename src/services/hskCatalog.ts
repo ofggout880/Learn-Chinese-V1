@@ -4,8 +4,9 @@ import sentencesRaw from '../data/hskSentences.json';
 import unitsRaw from '../data/hskUnits.json';
 import { HSK_CATEGORIES, type HskCategory } from '../data/hskCategories';
 import { HSK_DIALOGUES } from '../data/hskDialogues';
-import type { HskChar, HskSentence, HskUnit, HskWord } from '../types/learning';
+import type { HskChar, HskSentence, HskUnit, HskWord, ProfileId, ProfileProgressState } from '../types/learning';
 import { buildWordDialogueIndex, buildWordSentenceIndex } from './quizGenerator';
+import { countWordStatuses } from './progressionEngine';
 
 export const HSK_WORDS = wordsRaw as HskWord[];
 export const HSK_CHARS = charsRaw as HskChar[];
@@ -39,4 +40,56 @@ export function getWordChars(word: HskWord): HskChar[] {
 
 export function getRelatedWordsForChar(charEntry: HskChar): HskWord[] {
   return charEntry.wordIds.map((id) => wordsById.get(id)).filter((w): w is HskWord => Boolean(w));
+}
+
+export function loadLastUnitId(profileId: ProfileId): string | null {
+  try {
+    return window.localStorage.getItem(`carnet_hsk_last_unit_v1_${profileId}`);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastUnitId(profileId: ProfileId, unitId: string): void {
+  try {
+    window.localStorage.setItem(`carnet_hsk_last_unit_v1_${profileId}`, unitId);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function getResumeUnitInfo(
+  progress: ProfileProgressState,
+  profileId: ProfileId
+): { unit: HskUnit; known: number; total: number; code: string } | null {
+  const formatCode = (u: HskUnit) => {
+    const match = u.id.match(/-(\d+)$/);
+    return `HSK ${u.level} P${match ? match[1] : '1'}`;
+  };
+
+  const preferredId = loadLastUnitId(profileId);
+  if (preferredId) {
+    const prefUnit = unitsById.get(preferredId);
+    if (prefUnit) {
+      const words = getWordsForUnit(prefUnit.id);
+      const counts = countWordStatuses(words, progress);
+      if (counts[3] < words.length) {
+        return { unit: prefUnit, known: counts[3], total: words.length, code: formatCode(prefUnit) };
+      }
+    }
+  }
+
+  let firstIncomplete: { unit: HskUnit; known: number; total: number; code: string } | null = null;
+  for (const u of HSK_UNITS) {
+    const words = getWordsForUnit(u.id);
+    const counts = countWordStatuses(words, progress);
+    if (counts[3] < words.length) {
+      const info = { unit: u, known: counts[3], total: words.length, code: formatCode(u) };
+      if (!firstIncomplete) firstIncomplete = info;
+      if (counts[1] + counts[2] + counts[3] > 0) {
+        return info;
+      }
+    }
+  }
+  return firstIncomplete;
 }

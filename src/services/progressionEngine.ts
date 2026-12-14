@@ -136,6 +136,10 @@ export function setWordStatusManual(
           streak: status === 3 ? Math.max(prev.streak, 4) : status === 2 ? Math.max(prev.streak, 2) : Math.max(prev.streak, 0),
           updatedAt: now,
           manual: true,
+          ...(status === 3 && prev.lastErrorAt ? { resolvedErrorAt: now } : {}),
+          ...(status === 3 && !prev.nextReviewAt
+            ? { nextReviewAt: now + computeNextReviewIntervalMs(4, prev.easeFactor) }
+            : {}),
         };
 
   return {
@@ -352,6 +356,7 @@ export function recordExerciseAnswer(
       easeFactor: nextEase,
       confidenceScore,
       intervalDays: 0,
+      ...(axis ? { lastErrorAxis: axis } : {}),
       ...(nextSkills ? { skills: nextSkills } : {}),
       ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),
     };
@@ -413,11 +418,13 @@ export function isWordDueForReview(
   if (typeof wp.nextReviewAt === 'number' && wp.nextReviewAt > 0) {
     return wp.nextReviewAt <= now;
   }
+  // Un mot simplement feuilleté en flashcard (0 tentative en quiz) n'est pas encore dû en révision SRS
+  if (wp.correct === 0 && wp.wrong === 0) return false;
   return wp.status === 1 || wp.status === 2;
 }
 
 export function getDueReviewWordIds(state: ProfileProgressState, now = Date.now()): number[] {
-  const due: Array<{ id: number; hasErr: boolean; errTs: number; dueTs: number }> = [];
+  const due: Array<{ id: number; hasErr: boolean; errTs: number; dueTs: number; conf: number }> = [];
   for (const [idStr, wp] of Object.entries(state.words)) {
     const wid = Number(idStr);
     if (!isWordDueForReview(state, wid, now)) continue;
@@ -427,11 +434,13 @@ export function getDueReviewWordIds(state: ProfileProgressState, now = Date.now(
       hasErr: err,
       errTs: wp.lastErrorAt || 0,
       dueTs: wp.nextReviewAt ?? 0,
+      conf: wp.confidenceScore ?? 50,
     });
   }
   due.sort((a, b) => {
     if (a.hasErr !== b.hasErr) return a.hasErr ? -1 : 1;
     if (a.hasErr && b.hasErr) return b.errTs - a.errTs;
+    if (a.conf !== b.conf) return a.conf - b.conf;
     return a.dueTs - b.dueTs;
   });
   return due.map((item) => item.id);

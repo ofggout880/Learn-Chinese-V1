@@ -103,6 +103,7 @@ export interface WordProgress {
   nextReviewAt?: number;
   lastErrorAt?: number;
   resolvedErrorAt?: number;
+  lastErrorAxis?: SkillAxis;
   manual?: boolean;
   skills?: Partial<Record<SkillAxis, SkillStat>>;
   recentKinds?: string[];

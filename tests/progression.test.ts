@@ -4,7 +4,9 @@ import {
   computeSkillCoverage,
   createEmptyProfileState,
   getActiveErrorWordIds,
+  getDueReviewWordIds,
   getWordStatus,
+  isWordDueForReview,
   markWordDiscovered,
   mergeProfileStates,
   recordExerciseAnswer,
@@ -133,5 +135,22 @@ describe('Moteur de progression & isolation Matthieu / Agathe', () => {
     expect(p5.streak).toBe(2);
     expect(p5.easeFactor).toBe(2.6);
     expect(p5.wrong).toBe(1);
+  });
+
+  it('exclut les fiches simplement feuilletées de À réviser, mémorise lastErrorAxis et résout une erreur si marquée Vert manuellement', () => {
+    let state = createEmptyProfileState('matthieu');
+    // Feuilleter une fiche en flashcard (status 1, 0 tentative) -> pas dans À réviser
+    state = markWordDiscovered(state, 20, 100);
+    expect(isWordDueForReview(state, 20, 200)).toBe(false);
+    expect(getDueReviewWordIds(state, 200)).not.toContain(20);
+
+    // Erreur sur l'axe audio -> lastErrorAxis = 'listen', présent dans Erreurs passées
+    state = recordExerciseAnswer(state, 21, false, 300, 'audio-to-fr').nextState;
+    expect(state.words['21']?.lastErrorAxis).toBe('listen');
+    expect(getActiveErrorWordIds(state)).toContain(21);
+
+    // Marquer manuellement Vert (3) résout l'erreur active
+    state = setWordStatusManual(state, 21, 3, 400);
+    expect(getActiveErrorWordIds(state)).not.toContain(21);
   });
 });

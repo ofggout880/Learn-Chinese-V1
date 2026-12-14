@@ -1187,12 +1187,17 @@ export function ExercisesView({
         )
       : compatiblePool.length;
 
-  const effectiveCount =
+  const rawCount =
     sourceMode === 'unit' && lengthMode === 'unit-all'
       ? effectiveUnitAllCount
       : lengthMode === 'unit-all'
         ? 10
         : Number(lengthMode);
+
+  const effectiveCount =
+    (sourceMode === 'due' || sourceMode === 'errors') && compatiblePool.length > 0
+      ? Math.min(rawCount, compatiblePool.length * 2)
+      : rawCount;
 
   const toggleTheme = (catId: string) => {
     setSelectedThemeIds((prev) =>

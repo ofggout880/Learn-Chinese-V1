@@ -1266,7 +1266,7 @@ export function generateQuizSession(params: {
       tier = p.nextReviewAt && p.nextReviewAt <= now ? 1 : 4;
     }
     const cool = p.updatedAt > 0 && now - p.updatedAt < cooldownMs ? 1 : 0;
-    return { tier, cool, nextRev: p.nextReviewAt || 0 };
+    return { tier, cool, nextRev: p.nextReviewAt || 0, conf: p.confidenceScore ?? 50 };
   };
 
   const sortByPriority = (list: HskWord[]) =>
@@ -1275,6 +1275,7 @@ export function generateQuizSession(params: {
       const rb = getSrsRank(b);
       if (ra.tier !== rb.tier) return ra.tier - rb.tier;
       if (ra.cool !== rb.cool) return ra.cool - rb.cool;
+      if (ra.conf !== rb.conf) return ra.conf - rb.conf;
       if (ra.tier >= 3 && ra.nextRev !== rb.nextRev) return ra.nextRev - rb.nextRev;
       return 0;
     });
@@ -1590,6 +1591,12 @@ export function generateQuizSession(params: {
         const axis = SKILL_BY_KIND[kind];
         if (!wordProg?.skills?.[axis]?.ok) {
           score += 1.5;
+        }
+        const hasActiveErr = Boolean(
+          wordProg?.lastErrorAt && (!wordProg.resolvedErrorAt || wordProg.resolvedErrorAt < wordProg.lastErrorAt)
+        );
+        if (hasActiveErr && wordProg?.lastErrorAxis === axis) {
+          score += 6;
         }
         return { kind, score };
       })

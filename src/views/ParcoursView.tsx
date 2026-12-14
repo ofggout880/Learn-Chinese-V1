@@ -7,9 +7,11 @@ import {
   CATEGORIES,
   HSK_UNITS,
   categoriesById,
+  getResumeUnitInfo,
   getSentenceForWord,
   getWordChars,
   getWordsForUnit,
+  saveLastUnitId,
 } from '../services/hskCatalog';
 import { countWordStatuses, getActiveStudyNotes, getWordStatus } from '../services/progressionEngine';
 import type { QuizFormatFilter, QuizSource } from '../services/quizGenerator';
@@ -89,31 +91,22 @@ export function ParcoursView({
   const currentWord = unitWords[cardIndex] || null;
 
   useEffect(() => {
+    if (activeUnit) {
+      saveLastUnitId(progress.profileId, activeUnit.id);
+    }
     if (activeUnit && currentWord) {
       onDiscoverWord(currentWord.id);
     }
-  }, [activeUnit, currentWord?.id]);
+  }, [activeUnit, currentWord?.id, progress.profileId]);
 
   const base = (import.meta.env?.BASE_URL as string | undefined) || './';
   const normBase = base.endsWith('/') ? base : `${base}/`;
   const activeNotes = useMemo(() => getActiveStudyNotes(progress), [progress]);
 
-  const resumeUnitInfo = useMemo(() => {
-    let firstIncomplete: { unit: HskUnit; known: number; total: number } | null = null;
-    for (const u of HSK_UNITS) {
-      const words = getWordsForUnit(u.id);
-      const counts = countWordStatuses(words, progress);
-      if (counts[3] < words.length) {
-        if (!firstIncomplete) {
-          firstIncomplete = { unit: u, known: counts[3], total: words.length };
-        }
-        if (counts[1] + counts[2] + counts[3] > 0) {
-          return { unit: u, known: counts[3], total: words.length };
-        }
-      }
-    }
-    return firstIncomplete;
-  }, [progress]);
+  const resumeUnitInfo = useMemo(
+    () => getResumeUnitInfo(progress, progress.profileId),
+    [progress]
+  );
 
   if (activeUnit && currentWord) {
     const status = getWordStatus(progress, currentWord.id);

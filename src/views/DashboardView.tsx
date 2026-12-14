@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { DetailTarget } from '../components/WordDetailModal';
-import { CATEGORIES, HSK_WORDS } from '../services/hskCatalog';
+import { CATEGORIES, HSK_WORDS, getResumeUnitInfo } from '../services/hskCatalog';
 import {
   computeSkillCoverage,
   countWordStatuses,
@@ -53,6 +53,7 @@ export function DashboardView({
   const globalCounts = useMemo(() => countWordStatuses(HSK_WORDS, progress), [progress]);
   const errorIds = useMemo(() => getActiveErrorWordIds(progress), [progress]);
   const dueIds = useMemo(() => getDueReviewWordIds(progress), [progress]);
+  const resumeUnit = useMemo(() => getResumeUnitInfo(progress, profileId), [progress, profileId]);
 
   const levelStats = useMemo(() => {
     return ([1, 2, 3] as HskLevel[]).map((lvl) => {
@@ -120,7 +121,9 @@ export function DashboardView({
             onClick={() => onNavigateTab('parcours')}
           >
             <BookOpen size={16} />
-            <span>Continuer le parcours</span>
+            <span>
+              Continuer le parcours{resumeUnit ? ` · ${resumeUnit.code}` : ''}
+            </span>
           </button>
           <button
             type="button"
