@@ -363,4 +363,77 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
     expect(document.querySelectorAll('.dialogue-option-pinyin').length).toBeGreaterThan(0);
     view.unmount();
   });
+
+  it('Issue #2 (Créateur de phrase) : filtre les mots non appris en mode normal, surligne en vert les tuiles utilisées et permet de passer sans impact sur la streak', () => {
+    // 1) Sur le palier 1 HSK 1 avec tous les formats activés, aucune question sentence-order ne doit contenir de caractère hors palier
+    const u1Words = HSK_WORDS.filter((w) => w.unitId === 'hsk1-greetings-1');
+    const u1Chars = new Set<string>();
+    for (const w of u1Words) {
+      for (const ch of w.hanzi) {
+        if (/[\u4e00-\u9fff]/.test(ch)) u1Chars.add(ch);
+      }
+    }
+
+    for (let run = 0; run < 5; run += 1) {
+      const session = generateQuizSession({
+        source: { type: 'unit', unitId: 'hsk1-greetings-1' },
+        format: 'sentences',
+        count: 15,
+        allWords: HSK_WORDS,
+        sentencesById,
+        sentencesByWordId,
+        dialoguesByWordId,
+        progress: createEmptyProfileState('matthieu'),
+      });
+      for (const q of session) {
+        if (q.kind === 'sentence-order' && q.sentence) {
+          for (const ch of q.sentence.hanzi) {
+            if (/[\u4e00-\u9fff]/.test(ch)) {
+              expect(u1Chars.has(ch)).toBe(true);
+            }
+          }
+        }
+      }
+    }
+
+    // 2) UI sentence-order : surlignement vert (.token-chip.is-used) + bouton "Passer la phrase" à 0 impact
+    const onAnswerWord = vi.fn(() => ({ prevStatus: 2 as const, nextStatus: 3 as const }));
+    const view = render(
+      createElement(ExercisesView, {
+        progress: createEmptyProfileState('matthieu'),
+        pendingRequest: null,
+        onConsumePendingRequest: vi.fn(),
+        onAnswerWord,
+        onCompleteSession: vi.fn(),
+        onOpenNotes: vi.fn(),
+        onSaveNote: vi.fn(),
+      })
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Audio uniquement/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Audio vers Pinyin/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Audio vers Symbole/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Audio vers Français/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Ordre de la phrase/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Démarrer le quiz/i }));
+
+    expect(screen.getByText(/Question 1 sur/i)).toBeDefined();
+    const bankChips = Array.from(
+      document.querySelectorAll('.token-bank .token-chip')
+    ) as HTMLButtonElement[];
+    expect(bankChips.length).toBeGreaterThanOrEqual(2);
+    expect(bankChips[0].classList.contains('is-used')).toBe(false);
+
+    // Clic sur une tuile -> classe is-used ajoutée (surlignement vert)
+    fireEvent.click(bankChips[0]);
+    expect(bankChips[0].classList.contains('is-used')).toBe(true);
+
+    // Clic sur "Passer la phrase" -> passe à la Question 2 sans aucun appel à onAnswerWord (0 impact streak)
+    const skipBtn = screen.getByRole('button', { name: /Passer la phrase/i });
+    fireEvent.click(skipBtn);
+    expect(onAnswerWord).not.toHaveBeenCalled();
+    expect(screen.getByText(/Question 2 sur/i)).toBeDefined();
+
+    view.unmount();
+  });
 });

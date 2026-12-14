@@ -895,6 +895,15 @@ button {
   font-weight: 600;
 }
 
+.token-chip.is-used,
+.token-chip.is-used:disabled {
+  border: 2px solid #16a34a;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.22);
+  background-color: rgba(220, 252, 231, 0.65);
+  color: #15803d;
+  opacity: 0.9;
+}
+
 .sentence-block {
   margin-top: var(--space-2);
 }

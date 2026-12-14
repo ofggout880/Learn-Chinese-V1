@@ -157,6 +157,7 @@ export function ExercisesView({
   const [answeredCorrect, setAnsweredCorrect] = useState<boolean | null>(null);
   const [statusShift, setStatusShift] = useState<{ prev: MasteryStatus; next: MasteryStatus } | null>(null);
   const [outcomes, setOutcomes] = useState<SessionOutcome[]>([]);
+  const [skippedCount, setSkippedCount] = useState(0);
   const [playingPath, setPlayingPath] = useState<string | null>(null);
   const [showPromptPinyin, setShowPromptPinyin] = useState(false);
 
@@ -219,6 +220,7 @@ export function ExercisesView({
     setQIndex(0);
     resetInteractiveState();
     setOutcomes([]);
+    setSkippedCount(0);
     setShowPromptPinyin(false);
   };
 
@@ -477,6 +479,13 @@ export function ExercisesView({
     }
   };
 
+  const handleSkipQuestion = () => {
+    if (answeredCorrect !== null || !currentQuestion) return;
+    audioPlayer.stop();
+    setSkippedCount((c) => c + 1);
+    handleNextQuestion();
+  };
+
   if (sessionFinished) {
     const score = outcomes.filter((o) => o.isCorrect).length;
     const wrongOutcomes = outcomes.filter((o) => !o.isCorrect);
@@ -485,7 +494,11 @@ export function ExercisesView({
       <div className="quiz-shell surface-panel">
         <h1 className="page-title">Bilan de la session</h1>
         <p className="fr-lead tabular-num">
-          Score : {score} sur {outcomes.length} ({Math.round((score / Math.max(1, outcomes.length)) * 100)} %)
+          Score : {score} sur {outcomes.length} (
+          {outcomes.length > 0 ? Math.round((score / outcomes.length) * 100) : 100} %)
+          {skippedCount > 0
+            ? ` · ${skippedCount} phrase${skippedCount > 1 ? 's' : ''} passée${skippedCount > 1 ? 's' : ''} (0 impact)`
+            : ''}
         </p>
 
         <div className="divider-band">
@@ -838,7 +851,7 @@ export function ExercisesView({
                       <button
                         key={`${tok}-${idx}`}
                         type="button"
-                        className="token-chip"
+                        className={`token-chip ${used ? 'is-used' : ''}`}
                         disabled={
                           used ||
                           answeredCorrect !== null ||
@@ -1049,7 +1062,7 @@ export function ExercisesView({
                     <button
                       key={`${tok}-${idx}`}
                       type="button"
-                      className="token-chip"
+                      className={`token-chip ${used ? 'is-used' : ''}`}
                       disabled={used || answeredCorrect !== null}
                       onClick={() => setPickedTokens((prev) => [...prev, idx])}
                     >
@@ -1075,6 +1088,14 @@ export function ExercisesView({
                     onClick={() => setPickedTokens([])}
                   >
                     Effacer
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={handleSkipQuestion}
+                    title="Passer cette phrase sans aucun impact sur ta série ni ta progression"
+                  >
+                    Passer la phrase
                   </button>
                 </div>
               )}

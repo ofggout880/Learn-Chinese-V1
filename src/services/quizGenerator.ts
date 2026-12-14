@@ -1228,6 +1228,8 @@ export function generateQuizSession(params: {
   };
 
   const hasCustomKinds = Boolean(enabledKinds && enabledKinds.length > 0);
+  const onlyDialogue = hasCustomKinds && enabledKinds!.every((k) => k === 'dialogue');
+  const onlySentenceOrder = hasCustomKinds && enabledKinds!.every((k) => k === 'sentence-order');
   const customOnlyImages =
     hasCustomKinds &&
     enabledKinds!.every((k) => k === 'image-to-hanzi' || k === 'hanzi-to-image');
@@ -1485,19 +1487,37 @@ export function generateQuizSession(params: {
     const word = chosenWords[i];
     const uid = `q-${i}-${word.id}-${Math.random().toString(36).slice(2, 7)}`;
     const candidates = getCandidateSentences(word);
+    const learnedSentenceOrderCandidates = candidates.filter((s) => {
+      if (!isSentenceOrderEligible(s)) return false;
+      const sc = scoreTexts([s.hanzi], word.level);
+      return sc.outOfLevelCount === 0 && sc.knownRatio === 1;
+    });
+    let sentenceOrderCandidates = onlySentenceOrder ? candidates : learnedSentenceOrderCandidates;
     const rawDialogueCandidates = getCandidateDialogues(word);
     const levelDialogueCandidates = rawDialogueCandidates.filter((d) => {
       const s = scoreTexts(getDialogueTexts(d), word.level);
       return s.outOfLevelCount === 0 && s.knownRatio >= 0.65;
     });
-    const dialogueCandidates = hasCustomKinds ? rawDialogueCandidates : levelDialogueCandidates;
+    let dialogueCandidates = onlyDialogue ? rawDialogueCandidates : levelDialogueCandidates;
     const hidePinyin = getWordStatus(progress, word.id) >= 2;
 
     let allowedKinds: QuestionKind[] = [];
     if (hasCustomKinds) {
       allowedKinds = enabledKinds!.filter((k) =>
-        isKindApplicableToWord(k, word, candidates, dialogueCandidates)
+        isKindApplicableToWord(
+          k,
+          word,
+          k === 'sentence-order' ? sentenceOrderCandidates : candidates,
+          dialogueCandidates
+        )
       );
+      if (allowedKinds.length === 0) {
+        sentenceOrderCandidates = candidates;
+        dialogueCandidates = rawDialogueCandidates;
+        allowedKinds = enabledKinds!.filter((k) =>
+          isKindApplicableToWord(k, word, candidates, rawDialogueCandidates)
+        );
+      }
     } else if (format === 'images') {
       if (word.illustration) allowedKinds.push('image-to-hanzi', 'hanzi-to-image');
       else allowedKinds.push('hanzi-to-fr', 'fr-to-hanzi');
@@ -1511,7 +1531,7 @@ export function generateQuizSession(params: {
       if (candidates.some((s) => maskWordInSentence(s, word.hanzi) !== null)) {
         allowedKinds.push('sentence-cloze');
       }
-      if (candidates.some((s) => isSentenceOrderEligible(s))) {
+      if (sentenceOrderCandidates.some((s) => isSentenceOrderEligible(s))) {
         allowedKinds.push('sentence-order');
       }
       if (dialogueCandidates.length > 0) {
@@ -1536,7 +1556,7 @@ export function generateQuizSession(params: {
       if (candidates.some((s) => maskWordInSentence(s, word.hanzi) !== null)) {
         allowedKinds.push('sentence-cloze');
       }
-      if (candidates.some((s) => isSentenceOrderEligible(s))) {
+      if (sentenceOrderCandidates.some((s) => isSentenceOrderEligible(s))) {
         allowedKinds.push('sentence-order');
       }
       if (dialogueCandidates.length > 0) {
@@ -1578,7 +1598,11 @@ export function generateQuizSession(params: {
 
     let q: QuizQuestion | null = null;
     for (const candidateKind of rankedKinds) {
-      const chosenSent = pickSentenceForKind(candidateKind, word, candidates);
+      const chosenSent = pickSentenceForKind(
+        candidateKind,
+        word,
+        candidateKind === 'sentence-order' ? sentenceOrderCandidates : candidates
+      );
       const chosenDialogue =
         candidateKind === 'dialogue' ? pickDialogueForWord(word, dialogueCandidates) : undefined;
       q = buildQuestionByKind(
