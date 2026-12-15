@@ -1,7 +1,7 @@
 # Carnet HSK — Apprendre le chinois (HSK 3.0 Niveaux 1 à 3)
 
 > [!TIP]
-> 🌐 **Accès direct au site web :** [https://ofggout880.github.io/Learn-Chinese-duh/](https://ofggout880.github.io/Learn-Chinese-duh/)
+> 🌐 **Accès direct au site web :** [[https://ofggout880.github.io/Learn-Chinese-duh/](https://ofggout880.github.io/Learn-Chinese-V1/)](https://ofggout880.github.io/Learn-Chinese-V1/)
 
 Application web d'apprentissage et de suivi de progression pour le chinois mandarin selon le **référentiel HSK 3.0 (1 000 mots : 300 HSK 1 + 200 HSK 2 + 500 HSK 3)**, avec **traductions françaises**, **pistes audio MP3 embarquées**, **illustrations SVG**, **phrases d'exemple en contexte** et **deux espaces indépendants (Matthieu & Agathe)**.
 
