@@ -42,6 +42,11 @@ import { DashboardView } from './views/DashboardView';
 import { ExercisesView } from './views/ExercisesView';
 import { MapView } from './views/MapView';
 import { ParcoursView } from './views/ParcoursView';
+import { JadeTilesGame, recordTetraScoreInProfile } from './jeu-video';
+
+function isJeuVideoHash(): boolean {
+  return window.location.hash.replace(/^#\/?/, '').toLowerCase() === 'jeu-video';
+}
 
 function parseTabFromHash(): AppTab {
   const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
@@ -54,6 +59,7 @@ function parseTabFromHash(): AppTab {
 const THEME_STORAGE_KEY = 'carnet_hsk_theme_v1';
 
 export function App() {
+  const [isJeuVideo, setIsJeuVideo] = useState<boolean>(() => isJeuVideoHash());
   const [activeTab, setActiveTab] = useState<AppTab>(() => parseTabFromHash());
   const [activeProfile, setActiveProfile] = useState<ProfileId>(() => loadActiveProfileId());
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -99,7 +105,10 @@ export function App() {
   const currentProgress = store[activeProfile];
 
   useEffect(() => {
-    const onHash = () => setActiveTab(parseTabFromHash());
+    const onHash = () => {
+      setIsJeuVideo(isJeuVideoHash());
+      setActiveTab(parseTabFromHash());
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -109,56 +118,72 @@ export function App() {
     window.location.hash = `#/${tab}`;
   };
 
-  const runCloudSync = useCallback(async (profile: ProfileId) => {
-    if (inFlightRef.current[profile]) {
-      queuedSyncRef.current[profile] = true;
-      return;
-    }
-
-    inFlightRef.current[profile] = true;
-    queuedSyncRef.current[profile] = false;
-    setSyncStatus('syncing');
-
-    try {
-      const snapshot = storeRef.current[profile];
-      const res = await syncProfileWithSupabase(profile, snapshot);
-      setSyncStatus(res.status);
-      setSyncMessage(res.message || null);
-
-      if (res.mergedState) {
-        setStore((prev) => {
-          const reconciled = mergeProfileStates(prev[profile], res.mergedState!);
-          const next = { ...prev, [profile]: reconciled };
-          storeRef.current = next;
-          saveLocalProfilesStore(next);
-          return next;
-        });
+  const runCloudSync = useCallback(
+    async (profile: ProfileId, options?: { silent?: boolean }) => {
+      if (inFlightRef.current[profile]) {
+        queuedSyncRef.current[profile] = true;
+        return;
       }
-    } finally {
-      inFlightRef.current[profile] = false;
-      if (queuedSyncRef.current[profile]) {
-        queuedSyncRef.current[profile] = false;
-        void runCloudSync(profile);
-      }
-    }
-  }, []);
 
-  // Sync au chargement et au changement de profil
+      inFlightRef.current[profile] = true;
+      queuedSyncRef.current[profile] = false;
+      if (!options?.silent) {
+        setSyncStatus('syncing');
+      }
+
+      try {
+        const snapshot = storeRef.current[profile];
+        const res = await syncProfileWithSupabase(profile, snapshot);
+        if (!options?.silent) {
+          setSyncStatus(res.status);
+          setSyncMessage(res.message || null);
+        }
+
+        if (res.mergedState) {
+          setStore((prev) => {
+            const reconciled = mergeProfileStates(prev[profile], res.mergedState!);
+            const next = { ...prev, [profile]: reconciled };
+            storeRef.current = next;
+            saveLocalProfilesStore(next);
+            return next;
+          });
+        }
+      } finally {
+        inFlightRef.current[profile] = false;
+        if (queuedSyncRef.current[profile]) {
+          queuedSyncRef.current[profile] = false;
+          void runCloudSync(profile, options);
+        }
+      }
+    },
+    []
+  );
+
+  const syncBothProfiles = useCallback(
+    async (primary: ProfileId) => {
+      const other: ProfileId = primary === 'matthieu' ? 'agathe' : 'matthieu';
+      await runCloudSync(primary);
+      await runCloudSync(other, { silent: true });
+    },
+    [runCloudSync]
+  );
+
+  // Sync au chargement, au changement de profil et à l'ouverture de Tetra HSK (pour récupérer aussi le score adverse)
   useEffect(() => {
-    void runCloudSync(activeProfile);
-  }, [activeProfile, runCloudSync]);
+    void syncBothProfiles(activeProfile);
+  }, [activeProfile, isJeuVideo, syncBothProfiles]);
 
   // Sync quand la connexion internet revient ou quand l'onglet redevient visible
   useEffect(() => {
     const onOnline = () => {
-      void runCloudSync(activeProfile);
+      void syncBothProfiles(activeProfile);
     };
     const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         const now = Date.now();
         if (now - lastVisibilitySyncRef.current > 15_000) {
           lastVisibilitySyncRef.current = now;
-          void runCloudSync(activeProfile);
+          void syncBothProfiles(activeProfile);
         }
       }
     };
@@ -168,7 +193,7 @@ export function App() {
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [activeProfile, runCloudSync]);
+  }, [activeProfile, syncBothProfiles]);
 
   const updateCurrentProfile = useCallback(
     (updater: (prev: ProfileProgressState) => ProfileProgressState) => {
@@ -243,6 +268,22 @@ export function App() {
     setNotesDrawerOpen(true);
   };
 
+  if (isJeuVideo) {
+    return (
+      <JadeTilesGame
+        activeProfile={activeProfile}
+        progress={currentProgress}
+        store={store}
+        onRecordScore={(mode, score) => {
+          updateCurrentProfile((prev) => recordTetraScoreInProfile(prev, mode, score));
+        }}
+        onBackToApp={() => {
+          window.location.hash = `#/${activeTab}`;
+        }}
+      />
+    );
+  }
+
   return (
     <div className={`app-shell ${quizFocusActive && activeTab === 'exercices' ? 'is-quiz-focus' : ''}`}>
       <AppHeader
@@ -263,6 +304,9 @@ export function App() {
             onNavigateTab={handleTabChange}
             onLaunchQuiz={handleLaunchQuiz}
             onOpenDetail={setDetailTarget}
+            onOpenTetraHsk={() => {
+              window.location.hash = '#/jeu-video';
+            }}
           />
         )}
 

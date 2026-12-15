@@ -450,6 +450,53 @@ export function getDueReviewWordIds(state: ProfileProgressState, now = Date.now(
  * Fusion Offline-First / Cloud :
  * Pour chaque mot et chaque caractère surchargé, garde l'entrée ayant le updatedAt le plus récent.
  */
+function mergeSysTetraNote(lNote: StudyNoteCard, rNote: StudyNoteCard): StudyNoteCard {
+  if (lNote.content === rNote.content && lNote.updatedAt === rNote.updatedAt) {
+    return rNote;
+  }
+  try {
+    const lObj = JSON.parse(lNote.content || '{}') as Record<
+      string,
+      { lastScore?: number; highScore?: number; updatedAt?: number }
+    >;
+    const rObj = JSON.parse(rNote.content || '{}') as Record<
+      string,
+      { lastScore?: number; highScore?: number; updatedAt?: number }
+    >;
+    const mergeMode = (mode: 'calm' | 'pressure') => {
+      const lm = lObj[mode] || {};
+      const rm = rObj[mode] || {};
+      const lu = typeof lm.updatedAt === 'number' ? lm.updatedAt : 0;
+      const ru = typeof rm.updatedAt === 'number' ? rm.updatedAt : 0;
+      const lh = typeof lm.highScore === 'number' ? lm.highScore : 0;
+      const rh = typeof rm.highScore === 'number' ? rm.highScore : 0;
+      const ll = typeof lm.lastScore === 'number' ? lm.lastScore : 0;
+      const rl = typeof rm.lastScore === 'number' ? rm.lastScore : 0;
+      return {
+        lastScore: lu >= ru ? ll : rl,
+        highScore: Math.max(lh, rh, ll, rl),
+        updatedAt: Math.max(lu, ru),
+      };
+    };
+    const mergedContent = JSON.stringify({
+      calm: mergeMode('calm'),
+      pressure: mergeMode('pressure'),
+    });
+    const maxTs = Math.max(lNote.updatedAt, rNote.updatedAt);
+    if (mergedContent === rNote.content && maxTs === rNote.updatedAt) {
+      return rNote;
+    }
+    return {
+      ...(lNote.updatedAt >= rNote.updatedAt ? lNote : rNote),
+      content: mergedContent,
+      deleted: true,
+      updatedAt: maxTs,
+    };
+  } catch {
+    return lNote.updatedAt >= rNote.updatedAt ? lNote : rNote;
+  }
+}
+
 export function mergeProfileStates(
   local: ProfileProgressState,
   remote: ProfileProgressState
@@ -473,7 +520,11 @@ export function mergeProfileStates(
   const mergedNotes: Record<string, StudyNoteCard> = { ...(remote.notes || {}) };
   for (const [nid, lNote] of Object.entries(local.notes || {})) {
     const rNote = mergedNotes[nid];
-    if (!rNote || lNote.updatedAt >= rNote.updatedAt) {
+    if (!rNote) {
+      mergedNotes[nid] = lNote;
+    } else if (nid === '__sys_tetra_hsk_v1') {
+      mergedNotes[nid] = mergeSysTetraNote(lNote, rNote);
+    } else if (lNote.updatedAt >= rNote.updatedAt) {
       mergedNotes[nid] = lNote;
     }
   }
@@ -551,7 +602,7 @@ export function deleteStudyNote(
 
 export function getActiveStudyNotes(state: ProfileProgressState): StudyNoteCard[] {
   return Object.values(state.notes || {})
-    .filter((n) => !n.deleted)
+    .filter((n) => !n.deleted && !n.id.startsWith('__sys_'))
     .sort((a, b) => {
       if (Boolean(a.pinned) !== Boolean(b.pinned)) {
         return a.pinned ? -1 : 1;

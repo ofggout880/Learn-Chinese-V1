@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Gamepad2,
   Grid3X3,
   Play,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ interface DashboardViewProps {
   onNavigateTab: (tab: AppTab) => void;
   onLaunchQuiz: (source: QuizSource, format?: QuizFormatFilter) => void;
   onOpenDetail: (target: DetailTarget) => void;
+  onOpenTetraHsk?: () => void;
 }
 
 const STATUS_LABELS: Record<MasteryStatus, string> = {
@@ -43,6 +45,7 @@ export function DashboardView({
   onNavigateTab,
   onLaunchQuiz,
   onOpenDetail,
+  onOpenTetraHsk,
 }: DashboardViewProps) {
   const [wordFilter, setWordFilter] = useState<'learned' | 'learning' | 'discovered'>('learned');
   const [search, setSearch] = useState('');
@@ -114,35 +117,53 @@ export function DashboardView({
             Suivi personnel HSK 3.0 (1 000 mots officiels répartis sur les niveaux 1, 2 et 3).
           </p>
         </div>
-        <div className="toolbar-row dashboard-cta-row">
-          <button
-            type="button"
-            className={`btn ${!hasDue ? 'btn-primary is-hero-cta' : 'is-secondary-cta'}`}
-            onClick={() => onNavigateTab('parcours')}
-          >
-            <BookOpen size={16} />
-            <span>
-              Continuer le parcours{resumeUnit ? ` · ${resumeUnit.code}` : ''}
-            </span>
-          </button>
-          <button
-            type="button"
-            className={`btn ${hasDue ? 'btn-primary is-hero-cta' : 'is-secondary-cta'}`}
-            disabled={dueIds.length === 0}
-            onClick={() => onLaunchQuiz({ type: 'due' }, 'mix')}
-          >
-            <Clock size={16} />
-            <span>À réviser ({dueIds.length})</span>
-          </button>
-          <button
-            type="button"
-            className="btn is-secondary-cta"
-            disabled={errorIds.length === 0}
-            onClick={() => onLaunchQuiz({ type: 'errors' }, 'mix')}
-          >
-            <AlertTriangle size={16} />
-            <span>Erreurs passées ({errorIds.length})</span>
-          </button>
+        <div className="dashboard-head-actions">
+          <div className="toolbar-row dashboard-cta-row">
+            <button
+              type="button"
+              className={`btn ${!hasDue ? 'btn-primary is-hero-cta' : 'is-secondary-cta'}`}
+              onClick={() => onNavigateTab('parcours')}
+            >
+              <BookOpen size={16} />
+              <span>
+                Continuer le parcours{resumeUnit ? ` · ${resumeUnit.code}` : ''}
+              </span>
+            </button>
+            <button
+              type="button"
+              className={`btn ${hasDue ? 'btn-primary is-hero-cta' : 'is-secondary-cta'}`}
+              disabled={dueIds.length === 0}
+              onClick={() => onLaunchQuiz({ type: 'due' }, 'mix')}
+            >
+              <Clock size={16} />
+              <span>À réviser ({dueIds.length})</span>
+            </button>
+            <button
+              type="button"
+              className="btn is-secondary-cta"
+              disabled={errorIds.length === 0}
+              onClick={() => onLaunchQuiz({ type: 'errors' }, 'mix')}
+            >
+              <AlertTriangle size={16} />
+              <span>Erreurs passées ({errorIds.length})</span>
+            </button>
+          </div>
+          <div className="dashboard-arcade-row">
+            <button
+              type="button"
+              className="btn btn-sm dashboard-arcade-btn"
+              onClick={() => {
+                if (onOpenTetraHsk) {
+                  onOpenTetraHsk();
+                } else {
+                  window.location.hash = '#/jeu-video';
+                }
+              }}
+            >
+              <Gamepad2 size={15} />
+              <span>Tetra HSK</span>
+            </button>
+          </div>
         </div>
       </div>
 
