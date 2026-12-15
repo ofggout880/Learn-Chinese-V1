@@ -397,7 +397,10 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
     }
 
     // 2) UI sentence-order : surlignement vert (.token-chip.is-used) + bouton "Passer la phrase" à 0 impact
-    const onAnswerWord = vi.fn(() => ({ prevStatus: 2 as const, nextStatus: 3 as const }));
+    const onAnswerWord = vi.fn((_wordId: number, _isCorrect: boolean) => ({
+      prevStatus: 2 as const,
+      nextStatus: 3 as const,
+    }));
     const view = render(
       createElement(ExercisesView, {
         progress: createEmptyProfileState('matthieu'),
@@ -433,6 +436,27 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
     fireEvent.click(skipBtn);
     expect(onAnswerWord).not.toHaveBeenCalled();
     expect(screen.getByText(/Question 2 sur/i)).toBeDefined();
+
+    // Valide la Question 2 et vérifie le marquage rouge/vert (.is-wrong / .is-correct) des tuiles placées
+    const bankChips2 = Array.from(
+      document.querySelectorAll('.token-bank .token-chip')
+    ) as HTMLButtonElement[];
+    for (const chip of bankChips2) {
+      fireEvent.click(chip);
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Valider la phrase/i }));
+    expect(onAnswerWord).toHaveBeenCalledTimes(1);
+    const wasCorrect = onAnswerWord.mock.calls[0][1];
+    const trayChips = Array.from(document.querySelectorAll('.token-answer-tray .token-chip'));
+    expect(trayChips.length).toBe(bankChips2.length);
+    if (wasCorrect) {
+      expect(document.querySelectorAll('.token-answer-tray .token-chip.is-correct').length).toBe(
+        bankChips2.length
+      );
+      expect(document.querySelectorAll('.token-answer-tray .token-chip.is-wrong').length).toBe(0);
+    } else {
+      expect(document.querySelectorAll('.token-answer-tray .token-chip.is-wrong').length).toBeGreaterThan(0);
+    }
 
     view.unmount();
   });

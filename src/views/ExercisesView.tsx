@@ -71,9 +71,6 @@ const STATUS_NAMES: Record<MasteryStatus, string> = {
 };
 
 function isWordCompatibleWithKind(word: (typeof HSK_WORDS)[number], kind: QuestionKind): boolean {
-  if (kind === 'image-to-hanzi' || kind === 'hanzi-to-image') {
-    return Boolean(word.illustration);
-  }
   if (kind === 'char-build') {
     return Array.from(word.hanzi).length >= 2;
   }
@@ -283,13 +280,11 @@ export function ExercisesView({
     const resolvedExercises: SelectableExerciseId[] =
       reqFormat === 'audio'
         ? ['audio-to-pinyin', 'audio-to-hanzi', 'audio-to-fr']
-        : reqFormat === 'images'
-          ? ['images']
-          : reqFormat === 'vocab'
-            ? ['hanzi-to-pinyin', 'hanzi-to-fr', 'fr-to-hanzi']
-            : reqFormat === 'sentences'
-              ? ['sentence-cloze', 'sentence-order', 'dialogue']
-              : ALL_SELECTABLE_EXERCISES;
+        : reqFormat === 'vocab'
+          ? ['hanzi-to-pinyin', 'hanzi-to-fr', 'fr-to-hanzi']
+          : reqFormat === 'sentences'
+            ? ['sentence-cloze', 'sentence-order', 'dialogue']
+            : ALL_SELECTABLE_EXERCISES;
 
     setSelectedExercises(resolvedExercises);
     const kindsToRun = expandSelectableExercises(resolvedExercises);
@@ -406,9 +401,6 @@ export function ExercisesView({
       enabledKinds.some((k) => isWordCompatibleWithKind(w, k))
     );
   }, [sourceMode, interleaveUnit, activeUnitMeta.id, activeUnitMeta.order, enabledKinds]);
-
-  const base = (import.meta.env?.BASE_URL as string | undefined) || './';
-  const normBase = base.endsWith('/') ? base : `${base}/`;
 
   const finalizeQuestionAnswer = (ok: boolean, audioText?: string) => {
     if (!currentQuestion) return;
@@ -628,8 +620,7 @@ export function ExercisesView({
         </div>
 
         <article className="surface-panel">
-          {currentQuestion.kind !== 'image-to-hanzi' &&
-            currentQuestion.kind !== 'pair-match' &&
+          {currentQuestion.kind !== 'pair-match' &&
             currentQuestion.kind !== 'dialogue' &&
             !currentQuestion.kind.startsWith('audio-to-') && (
               <h2
@@ -693,12 +684,6 @@ export function ExercisesView({
                   </div>
                 );
               })}
-            </div>
-          )}
-
-          {currentQuestion.illustrationPath && (
-            <div className="illus-frame" style={{ margin: '12px auto' }}>
-              <img src={`${normBase}${currentQuestion.illustrationPath}`} alt={currentQuestion.word.fr} />
             </div>
           )}
 
@@ -790,19 +775,11 @@ export function ExercisesView({
                     disabled={answeredCorrect !== null}
                     onClick={() => handleSelectOption(opt)}
                   >
-                    {opt.illustration && (
-                      <img
-                        src={`${normBase}${opt.illustration}`}
-                        alt={opt.label}
-                        className="quiz-option-img"
-                      />
-                    )}
                     <span
                       className={
                         currentQuestion.kind === 'dialogue'
                           ? 'dialogue-option-hanzi'
-                          : opt.illustration ||
-                              currentQuestion.kind.endsWith('-to-fr') ||
+                          : currentQuestion.kind.endsWith('-to-fr') ||
                               currentQuestion.kind.endsWith('-to-pinyin') ||
                               currentQuestion.kind === 'true-false'
                             ? 'fr-lead'
@@ -1059,17 +1036,26 @@ export function ExercisesView({
                 {pickedTokens.length === 0 ? (
                   <span className="page-desc">Clique sur les mots ci-dessous dans le bon ordre…</span>
                 ) : (
-                  pickedTokens.map((tokIdx, pos) => (
-                    <button
-                      key={`${tokIdx}-${pos}`}
-                      type="button"
-                      className="token-chip"
-                      disabled={answeredCorrect !== null}
-                      onClick={() => setPickedTokens((prev) => prev.filter((_, p) => p !== pos))}
-                    >
-                      {currentQuestion.shuffledTokens![tokIdx]}
-                    </button>
-                  ))
+                  pickedTokens.map((tokIdx, pos) => {
+                    const tok = currentQuestion.shuffledTokens![tokIdx];
+                    const posStateClass =
+                      answeredCorrect === null
+                        ? ''
+                        : currentQuestion.orderedTokens?.[pos] === tok
+                          ? 'is-correct'
+                          : 'is-wrong';
+                    return (
+                      <button
+                        key={`${tokIdx}-${pos}`}
+                        type="button"
+                        className={`token-chip ${posStateClass}`}
+                        disabled={answeredCorrect !== null}
+                        onClick={() => setPickedTokens((prev) => prev.filter((_, p) => p !== pos))}
+                      >
+                        {tok}
+                      </button>
+                    );
+                  })
                 )}
               </div>
 
@@ -1612,7 +1598,7 @@ export function ExercisesView({
           compatiblePool.length === 0 && (
             <div className="alert-banner is-error">
               <span>
-                Aucun mot de cette sélection n’est compatible avec les formats cochés (par exemple « Images & Symboles » sur un thème sans illustration).
+                Aucun mot de cette sélection n’est compatible avec les formats cochés.
               </span>
             </div>
           )}

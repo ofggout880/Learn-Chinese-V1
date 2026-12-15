@@ -33,17 +33,13 @@ describe('Intégrité du dataset HSK 3.0 (niveaux 1 à 3)', () => {
     expect(HSK_UNITS.length).toBeGreaterThan(20);
   });
 
-  it('dispose bien de tous les fichiers MP3 et SVG référencés dans public/', () => {
+  it('dispose bien de tous les fichiers MP3 référencés dans public/ et ne contient plus aucune illustration liée', () => {
+    expect(existsSync(resolve(PUBLIC_DIR, 'illustrations'))).toBe(false);
     for (const w of HSK_WORDS) {
       const mp3 = resolve(PUBLIC_DIR, w.audio);
       expect(existsSync(mp3), `MP3 manquant: ${w.audio}`).toBe(true);
       expect(statSync(mp3).size).toBeGreaterThan(700);
-
-      if (w.illustration) {
-        const svg = resolve(PUBLIC_DIR, w.illustration);
-        expect(existsSync(svg), `SVG manquant: ${w.illustration}`).toBe(true);
-        expect(statSync(svg).size).toBeGreaterThan(100);
-      }
+      expect('illustration' in (w as unknown as Record<string, unknown>)).toBe(false);
     }
 
     for (const c of HSK_CHARS) {

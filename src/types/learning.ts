@@ -21,7 +21,6 @@ export interface HskWord {
   categoryId: string;
   unitId: string;
   audio: string;
-  illustration: string | null;
   sentenceId: string | null;
   chars: string[];
 }

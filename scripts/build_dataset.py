@@ -810,29 +810,15 @@ def main() -> None:
             "wordIds": cinfo["wordIds"],
         })
 
-    # Finalize words, categories, units, and illustrations
-    used_illus_hex = set()
+    # Finalize words, categories, and units
     grouped_units: Dict[Tuple[int, str], List[dict]] = defaultdict(list)
 
     for pw in prelim_words:
         cat_id = classify_category(pw["hanzi"], pw["pos"], pw["fr"], pw["en"])
         pw["categoryId"] = cat_id
-        illus_hex = pick_illustration(pw["hanzi"], pw["enList"], by_hex, by_kw)
-        if illus_hex:
-            used_illus_hex.add(illus_hex)
-            pw["illustration"] = f"illustrations/{illus_hex}.svg"
-        else:
-            pw["illustration"] = None
         pw["audio"] = f"audio/words/w_{pw['id']}.mp3"
         pw["sentenceId"] = word_sentence_id.get(pw["id"])
         grouped_units[(pw["level"], cat_id)].append(pw)
-
-    # Copy used OpenMoji SVGs into public/illustrations/
-    for hx in used_illus_hex:
-        src_svg = OPENMOJI_SVG_DIR / f"{hx}.svg"
-        dst_svg = ILLUS_DIR / f"{hx}.svg"
-        if src_svg.exists() and not dst_svg.exists():
-            shutil.copy2(src_svg, dst_svg)
 
     # Build units (paliers of ~12-18 words per level & category)
     units_out = []
@@ -881,7 +867,6 @@ def main() -> None:
             "categoryId": pw["categoryId"],
             "unitId": pw["unitId"],
             "audio": pw["audio"],
-            "illustration": pw["illustration"],
             "sentenceId": pw["sentenceId"],
             "chars": [c for c in pw["hanzi"] if "\u4e00" <= c <= "\u9fff"],
         }
@@ -928,7 +913,6 @@ def main() -> None:
     (SRC_DATA / "hskCategories.ts").write_text(cats_ts, encoding="utf-8")
 
     # Summary stats
-    with_illus = sum(1 for w in words_out if w["illustration"])
     with_sent = sum(1 for w in words_out if w["sentenceId"])
     empty_fr = sum(1 for w in words_out if not w["fr"].strip())
     empty_char_fr = sum(1 for c in chars_out if not c["fr"].strip())
@@ -936,7 +920,6 @@ def main() -> None:
     print(f"Unique Chars: {len(chars_out)} (empty fr={empty_char_fr})")
     print(f"Units (paliers): {len(units_out)}")
     print(f"Sentences: {len(sentences_out)} (words with sentence={with_sent}/1000)")
-    print(f"Illustrations copied: {len(used_illus_hex)} unique SVGs covering {with_illus}/1000 words")
     print(f"Empty FR words: {empty_fr}")
 
 

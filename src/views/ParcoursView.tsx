@@ -99,8 +99,6 @@ export function ParcoursView({
     }
   }, [activeUnit, currentWord?.id, progress.profileId]);
 
-  const base = (import.meta.env?.BASE_URL as string | undefined) || './';
-  const normBase = base.endsWith('/') ? base : `${base}/`;
   const activeNotes = useMemo(() => getActiveStudyNotes(progress), [progress]);
 
   const resumeUnitInfo = useMemo(
@@ -272,12 +270,6 @@ export function ParcoursView({
                 </button>
               </div>
             </div>
-
-            {currentWord.illustration && (
-              <div className="illus-frame">
-                <img src={`${normBase}${currentWord.illustration}`} alt={currentWord.fr} />
-              </div>
-            )}
           </div>
 
           {chars.length > 0 && (
@@ -412,7 +404,7 @@ export function ParcoursView({
         <div>
           <h1 className="page-title">Parcours & Fiches thématiques</h1>
           <p className="page-desc desktop-only">
-            Découvre les mots HSK 1, 2 et 3 palier par palier avec leur image, piste MP3, décomposition et phrase d’exemple avant de passer aux exercices.
+            Découvre les mots HSK 1, 2 et 3 palier par palier avec leur piste MP3, décomposition et phrase d’exemple avant de passer aux exercices.
           </p>
         </div>
       </div>
