@@ -418,46 +418,46 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
     fireEvent.click(screen.getByRole('button', { name: /Audio vers Symbole/i }));
     fireEvent.click(screen.getByRole('button', { name: /Audio vers Français/i }));
     fireEvent.click(screen.getByRole('button', { name: /Ordre de la phrase/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Démarrer le quiz/i }));
 
-    expect(screen.getByText(/Question 1 sur/i)).toBeDefined();
-    const bankChips = Array.from(
-      document.querySelectorAll('.token-bank .token-chip')
-    ) as HTMLButtonElement[];
-    expect(bankChips.length).toBeGreaterThanOrEqual(2);
-    expect(bankChips[0].classList.contains('is-used')).toBe(false);
+    // Fige Math.random à 0.99 pour obtenir shuffledTokens == orderedTokens de façon déterministe
+    const randSpy = vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    try {
+      fireEvent.click(screen.getByRole('button', { name: /Démarrer le quiz/i }));
 
-    // Clic sur une tuile -> classe is-used ajoutée (surlignement vert)
-    fireEvent.click(bankChips[0]);
-    expect(bankChips[0].classList.contains('is-used')).toBe(true);
+      expect(screen.getByText(/Question 1 sur/i)).toBeDefined();
+      const bankChips = Array.from(
+        document.querySelectorAll('.token-bank .token-chip')
+      ) as HTMLButtonElement[];
+      expect(bankChips.length).toBeGreaterThanOrEqual(2);
+      expect(bankChips[0].classList.contains('is-used')).toBe(false);
 
-    // Clic sur "Passer la phrase" -> passe à la Question 2 sans aucun appel à onAnswerWord (0 impact streak)
-    const skipBtn = screen.getByRole('button', { name: /Passer la phrase/i });
-    fireEvent.click(skipBtn);
-    expect(onAnswerWord).not.toHaveBeenCalled();
-    expect(screen.getByText(/Question 2 sur/i)).toBeDefined();
+      // Clic sur une tuile -> classe is-used ajoutée (surlignement vert)
+      fireEvent.click(bankChips[0]);
+      expect(bankChips[0].classList.contains('is-used')).toBe(true);
 
-    // Valide la Question 2 et vérifie le marquage rouge/vert (.is-wrong / .is-correct) des tuiles placées
-    const bankChips2 = Array.from(
-      document.querySelectorAll('.token-bank .token-chip')
-    ) as HTMLButtonElement[];
-    for (const chip of bankChips2) {
-      fireEvent.click(chip);
-    }
-    fireEvent.click(screen.getByRole('button', { name: /Valider la phrase/i }));
-    expect(onAnswerWord).toHaveBeenCalledTimes(1);
-    const wasCorrect = onAnswerWord.mock.calls[0][1];
-    const trayChips = Array.from(document.querySelectorAll('.token-answer-tray .token-chip'));
-    expect(trayChips.length).toBe(bankChips2.length);
-    if (wasCorrect) {
-      expect(document.querySelectorAll('.token-answer-tray .token-chip.is-correct').length).toBe(
-        bankChips2.length
-      );
-      expect(document.querySelectorAll('.token-answer-tray .token-chip.is-wrong').length).toBe(0);
-    } else {
+      // Passe la Question 1 sans impact sur la série
+      const skipBtn = screen.getByRole('button', { name: /Passer la phrase/i });
+      fireEvent.click(skipBtn);
+      expect(onAnswerWord).not.toHaveBeenCalled();
+      expect(screen.getByText(/Question 2 sur/i)).toBeDefined();
+
+      // Valide la Question 2 en ordre inversé -> garantit le marquage rouge (.is-wrong)
+      const bankChips2 = Array.from(
+        document.querySelectorAll('.token-bank .token-chip')
+      ) as HTMLButtonElement[];
+      expect(bankChips2.length).toBeGreaterThanOrEqual(2);
+      for (const chip of [...bankChips2].reverse()) {
+        fireEvent.click(chip);
+      }
+      fireEvent.click(screen.getByRole('button', { name: /Valider la phrase/i }));
+      expect(onAnswerWord).toHaveBeenCalledTimes(1);
+      expect(onAnswerWord.mock.calls[0][1]).toBe(false);
+      const trayChips = Array.from(document.querySelectorAll('.token-answer-tray .token-chip'));
+      expect(trayChips.length).toBe(bankChips2.length);
       expect(document.querySelectorAll('.token-answer-tray .token-chip.is-wrong').length).toBeGreaterThan(0);
+    } finally {
+      randSpy.mockRestore();
+      view.unmount();
     }
-
-    view.unmount();
   });
 });

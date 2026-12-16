@@ -7,7 +7,6 @@ thematic categories & units, OpenMoji SVG illustrations, and HSK 1-3 example sen
 import json
 import os
 import re
-import shutil
 import time
 import unicodedata
 from collections import defaultdict
@@ -19,10 +18,7 @@ import translators as ts
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 PUBLIC = ROOT / "public"
-ILLUS_DIR = PUBLIC / "illustrations"
 SRC_DATA = ROOT / "src" / "data"
-OPENMOJI_JSON = ROOT / "node_modules" / "openmoji" / "data" / "openmoji.json"
-OPENMOJI_SVG_DIR = ROOT / "node_modules" / "openmoji" / "color" / "svg"
 SENTENCES_JSON = ROOT / "node_modules" / "hsk-sentences-audio" / "data" / "sentences.json"
 
 CATEGORIES = [
@@ -349,241 +345,7 @@ def classify_category(hanzi: str, pos: str, fr: str, en: str) -> str:
     return "home"
 
 
-# Curated OpenMoji hexcode mapping for concrete HSK 1-3 words (verified against openmoji.json)
-CURATED_OPENMOJI_KEYWORDS: Dict[str, List[str]] = {
-    "爱": ["red heart", "2764"],
-    "爸爸": ["man", "1F468"],
-    "妈妈": ["woman", "1F469"],
-    "哥哥": ["boy", "1F466"],
-    "弟弟": ["boy", "1F466"],
-    "姐姐": ["girl", "1F467"],
-    "妹妹": ["girl", "1F467"],
-    "爷爷": ["old man", "1F474"],
-    "奶奶": ["old woman", "1F475"],
-    "家庭": ["family", "1F46A"],
-    "家": ["house", "1F3E0"],
-    "朋友": ["people holding hands", "1F9D1-200D-1F91D-200D-1F9D1"],
-    "老师": ["woman teacher", "1F469-200D-1F3EB"],
-    "学生": ["student", "1F9D1-200D-1F393"],
-    "医生": ["health worker", "1F9D1-200D-2695-FE0F"],
-    "医院": ["hospital", "1F3E5"],
-    "学校": ["school", "1F3EB"],
-    "机场": ["airplane departure", "1F6EB"],
-    "飞机": ["airplane", "2708"],
-    "火车": ["locomotive", "1F682"],
-    "高铁": ["high-speed train", "1F684"],
-    "火车站": ["station", "1F689"],
-    "地铁": ["metro", "1F687"],
-    "公共汽车": ["bus", "1F68C"],
-    "出租车": ["taxi", "1F695"],
-    "汽车": ["automobile", "1F697"],
-    "车": ["automobile", "1F697"],
-    "自行车": ["bicycle", "1F6B2"],
-    "船": ["ship", "1F6A2"],
-    "宾馆": ["hotel", "1F3E8"],
-    "饭店": ["fork and knife with plate", "1F37D"],
-    "超市": ["shopping cart", "1F6D2"],
-    "商店": ["convenience store", "1F3EA"],
-    "银行": ["bank", "1F3E6"],
-    "公园": ["national park", "1F3DE"],
-    "图书馆": ["books", "1F4DA"],
-    "电影院": ["cinema", "1F3A6"],
-    "电影": ["clapper board", "1F3AC"],
-    "音乐": ["musical notes", "1F3B6"],
-    "唱歌": ["microphone", "1F3A4"],
-    "跳舞": ["woman dancing", "1F483"],
-    "照相": ["camera", "1F4F7"],
-    "照片": ["framed picture", "1F5BC"],
-    "书": ["open book", "1F4D6"],
-    "电子书": ["e-book", "1F4F1"],
-    "词典": ["closed book", "1F4D5"],
-    "报纸": ["newspaper", "1F4F0"],
-    "笔": ["pen", "1F58A"],
-    "铅笔": ["pencil", "270F"],
-    "电脑": ["laptop", "1F4BB"],
-    "手机": ["mobile phone", "1F4F1"],
-    "电话": ["telephone", "260E"],
-    "电视": ["television", "1F4FA"],
-    "冰箱": ["refrigerator", "1F9CA"],
-    "桌子": ["table", "1FA91"],
-    "椅子": ["chair", "1FA91"],
-    "床": ["bed", "1F6CF"],
-    "门": ["door", "1F6AA"],
-    "窗户": ["window", "1FA9F"],
-    "钥匙": ["key", "1F511"],
-    "包": ["handbag", "1F45C"],
-    "箱子": ["luggage", "1F9F3"],
-    "伞": ["umbrella", "2602"],
-    "眼镜": ["glasses", "1F453"],
-    "手表": ["watch", "231A"],
-    "钟": ["alarm clock", "23F0"],
-    "衣服": ["t-shirt", "1F455"],
-    "衬衫": ["necktie", "1F454"],
-    "裤子": ["jeans", "1F456"],
-    "裙子": ["dress", "1F457"],
-    "鞋": ["running shoe", "1F45F"],
-    "帽子": ["billed cap", "1F9E2"],
-    "钱": ["money bag", "1F4B0"],
-    "苹果": ["red apple", "1F34E"],
-    "香蕉": ["banana", "1F34C"],
-    "西瓜": ["watermelon", "1F349"],
-    "葡萄": ["grapes", "1F347"],
-    "水果": ["tangerine", "1F34A"],
-    "菜": ["leafy green", "1F96C"],
-    "米饭": ["cooked rice", "1F35A"],
-    "面条": ["steaming bowl", "1F35C"],
-    "面条儿": ["steaming bowl", "1F35C"],
-    "面包": ["bread", "1F35E"],
-    "鸡蛋": ["egg", "1F95A"],
-    "肉": ["cut of meat", "1F969"],
-    "鱼": ["fish", "1F41F"],
-    "鸡": ["chicken", "1F414"],
-    "牛奶": ["glass of milk", "1F95B"],
-    "水": ["droplet", "1F4A7"],
-    "矿泉水": ["cup with straw", "1F964"],
-    "茶": ["teacup without handle", "1F375"],
-    "咖啡": ["hot beverage", "2615"],
-    "啤酒": ["beer mug", "1F37A"],
-    "果汁": ["beverage box", "1F9C3"],
-    "饮料": ["tropical drink", "1F379"],
-    "蛋糕": ["birthday cake", "1F382"],
-    "巧克力": ["chocolate bar", "1F36B"],
-    "冰激凌": ["soft ice cream", "1F366"],
-    "冰": ["ice", "1F9CA"],
-    "糖": ["candy", "1F36C"],
-    "筷子": ["chopsticks", "1F962"],
-    "勺子": ["spoon", "1F944"],
-    "碗": ["bowl with spoon", "1F963"],
-    "杯子": ["cup with straw", "1F964"],
-    "盘子": ["fork and knife with plate", "1F37D"],
-    "猫": ["cat face", "1F431"],
-    "小猫": ["cat", "1F408"],
-    "狗": ["dog face", "1F436"],
-    "鸟": ["bird", "1F426"],
-    "大熊猫": ["panda", "1F43C"],
-    "马": ["horse", "1F40E"],
-    "牛": ["cow", "1F404"],
-    "羊": ["ewe", "1F411"],
-    "蝴蝶": ["butterfly", "1F98B"],
-    "花": ["blossom", "1F33C"],
-    "树": ["deciduous tree", "1F333"],
-    "草": ["seedling", "1F331"],
-    "山": ["mountain", "26F0"],
-    "河": ["water wave", "1F30A"],
-    "海": ["water wave", "1F30A"],
-    "太阳": ["sun", "2600"],
-    "月亮": ["crescent moon", "1F319"],
-    "星星": ["star", "2B50"],
-    "云": ["cloud", "2601"],
-    "雨": ["cloud with rain", "1F327"],
-    "下雨": ["cloud with rain", "1F327"],
-    "雪": ["snowflake", "2744"],
-    "风": ["wind face", "1F32C"],
-    "火": ["fire", "1F525"],
-    "红绿灯": ["horizontal traffic light", "1F6A5"],
-    "地图": ["world map", "1F5FA"],
-    "护照": ["passport control", "1F6C2"],
-    "票": ["ticket", "1F3AB"],
-    "足球": ["soccer ball", "26BD"],
-    "篮球": ["basketball", "1F3C0"],
-    "游泳": ["person swimming", "1F3CA"],
-    "跑步": ["person running", "1F3C3"],
-    "爬山": ["person climbing", "1F9D7"],
-    "睡觉": ["sleeping face", "1F634"],
-    "哭": ["crying face", "1F622"],
-    "笑": ["grinning face with smiling eyes", "1F604"],
-    "高兴": ["grinning face", "1F600"],
-    "快乐": ["partying face", "1F973"],
-    "生气": ["angry face", "1F620"],
-    "害怕": ["fearful face", "1F628"],
-    "累": ["weary face", "1F629"],
-    "饿": ["drooling face", "1F924"],
-    "热": ["hot face", "1F975"],
-    "冷": ["cold face", "1F976"],
-    "生病": ["face with thermometer", "1F912"],
-    "发烧": ["face with thermometer", "1F912"],
-    "药": ["pill", "1F48A"],
-    "耳": ["ear", "1F442"],
-    "耳朵": ["ear", "1F442"],
-    "耳机": ["headphone", "1F3A7"],
-    "眼睛": ["eyes", "1F440"],
-    "鼻子": ["nose", "1F443"],
-    "嘴": ["mouth", "1F444"],
-    "手": ["raised hand", "270B"],
-    "脚": ["foot", "1F9B6"],
-    "头": ["bust in silhouette", "1F464"],
-    "头发": ["woman: medium hair", "1F469"],
-    "牙齿": ["tooth", "1F9B7"],
-    "生日": ["wrapped gift", "1F381"],
-    "礼物": ["wrapped gift", "1F381"],
-    "中国": ["flag: China", "1F1E8-1F1F3"],
-    "红": ["red circle", "1F534"],
-    "蓝": ["blue circle", "1F535"],
-    "绿": ["green circle", "1F7E2"],
-    "黄": ["yellow circle", "1F7E1"],
-    "白": ["white circle", "26AA"],
-    "黑": ["black circle", "26AB"],
-    "一": ["keycap: 1", "0031-FE0F-20E3"],
-    "二": ["keycap: 2", "0032-FE0F-20E3"],
-    "三": ["keycap: 3", "0033-FE0F-20E3"],
-    "四": ["keycap: 4", "0034-FE0F-20E3"],
-    "五": ["keycap: 5", "0035-FE0F-20E3"],
-    "六": ["keycap: 6", "0036-FE0F-20E3"],
-    "七": ["keycap: 7", "0037-FE0F-20E3"],
-    "八": ["keycap: 8", "0038-FE0F-20E3"],
-    "九": ["keycap: 9", "0039-FE0F-20E3"],
-    "十": ["keycap: 10", "1F51F"],
-    "百": ["hundred points", "1F4AF"],
-}
-
-
-def build_openmoji_index() -> Tuple[Dict[str, dict], Dict[str, dict]]:
-    data = json.loads(OPENMOJI_JSON.read_text(encoding="utf-8"))
-    by_hex: Dict[str, dict] = {}
-    by_kw: Dict[str, dict] = {}
-    for entry in data:
-        if entry.get("skintone"):
-            continue
-        hx = entry["hexcode"]
-        svg_path = OPENMOJI_SVG_DIR / f"{hx}.svg"
-        if not svg_path.exists():
-            continue
-        by_hex[hx] = entry
-        if entry.get("group") in ("flags", "extras-openmoji", "component"):
-            continue
-        ann = entry.get("annotation", "").lower().strip()
-        if ann and ann not in by_kw:
-            by_kw[ann] = entry
-        for tag in (entry.get("tags") or "").split(","):
-            t = tag.strip().lower()
-            if t and len(t) >= 3 and t not in by_kw:
-                by_kw[t] = entry
-    return by_hex, by_kw
-
-
-def pick_illustration(hanzi: str, en_list: List[str], by_hex: Dict[str, dict], by_kw: Dict[str, dict]) -> Optional[str]:
-    if hanzi in CURATED_OPENMOJI_KEYWORDS:
-        _label, hx = CURATED_OPENMOJI_KEYWORDS[hanzi]
-        if hx in by_hex:
-            return hx
-    # Try exact English token match on clean short concrete glosses
-    for gloss in en_list:
-        for seg in re.split(r"[;,/]", gloss):
-            s = re.sub(r"\([^)]*\)", "", seg).strip().lower()
-            s = re.sub(r"^(a|an|the|to)\s+", "", s).strip()
-            if not s or " " in s and len(s.split()) > 2:
-                continue
-            if s in by_kw:
-                entry = by_kw[s]
-                # Avoid misleading smileys/symbols for grammatical words
-                if entry.get("group") == "symbols" and s not in {"question", "number", "hundred", "plus", "minus"}:
-                    continue
-                return entry["hexcode"]
-    return None
-
-
 def main() -> None:
-    ILLUS_DIR.mkdir(parents=True, exist_ok=True)
     SRC_DATA.mkdir(parents=True, exist_ok=True)
 
     overrides = json.loads((ROOT / "scripts" / "fr_overrides.json").read_text(encoding="utf-8"))
@@ -605,7 +367,6 @@ def main() -> None:
             marpalo_by_word[item["word"]].append(item)
 
     cf = load_cfdict()
-    by_hex, by_kw = build_openmoji_index()
 
     # First pass: resolve English glosses and CFDICT French
     en_to_translate: List[str] = []
