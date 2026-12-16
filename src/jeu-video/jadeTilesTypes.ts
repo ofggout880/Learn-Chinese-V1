@@ -50,6 +50,8 @@ export interface JadeTile {
   isNew?: boolean;
   /** Horodatage d'apparition pour mesurer la latence de résolution */
   spawnedAtMs?: number;
+  /** Numéro de séquence de chute (pour détecter les paires tombées d'affilée) */
+  dropSeq?: number;
 }
 
 export interface JadeWordEncounter {

@@ -68,11 +68,11 @@
 .jt-topbar {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
   background: var(--jt-surface);
   border: 1px solid var(--jt-tile-border);
-  border-radius: 16px;
-  padding: 10px 12px;
+  border-radius: 14px;
+  padding: 7px 10px;
   backdrop-filter: blur(10px);
 }
 
@@ -156,13 +156,13 @@
 
 .jt-hsk-seg-btn {
   flex: 1;
-  min-height: 30px;
-  padding: 4px 6px;
+  min-height: 26px;
+  padding: 3px 6px;
   white-space: nowrap;
   border: 0;
   border-right: 1px solid #d6cebd;
   background: transparent;
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 500;
   color: #545047;
   cursor: pointer;
@@ -253,103 +253,66 @@
   border-color: var(--jt-danger);
 }
 
-/* ---------- Stats Row ---------- */
-.jt-stats-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+/* ---------- Compact Stats Bar ---------- */
+.jt-stats-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 2px 4px;
 }
 
-.jt-stat-card {
+.jt-stat-mini {
+  flex: 1;
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
   background: var(--jt-surface);
   border: 1px solid var(--jt-tile-border);
-  border-radius: 14px;
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  border-radius: 9px;
+  padding: 3px 8px;
 }
 
-.jt-stat-label {
-  font-size: 0.68rem;
+.jt-stat-mini-label {
+  font-size: 0.62rem;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--jt-text-muted);
   font-weight: 700;
 }
 
-.jt-stat-value {
-  font-size: 1.15rem;
-  font-weight: 900;
+.jt-stat-mini-val {
+  font-size: 0.82rem;
+  font-weight: 800;
   font-variant-numeric: tabular-nums;
-  line-height: 1.2;
+  line-height: 1.1;
 }
 
-.jt-stat-value.is-combo {
+.jt-stat-mini-val.is-combo {
   color: var(--jt-gold);
 }
 
-.jt-combo-sub {
-  font-size: 0.64rem;
-  font-weight: 700;
-  color: var(--jt-accent-strong);
-  margin-top: 1px;
-}
-
-.jt-combo-meter {
-  width: 100%;
-  height: 4px;
+.jt-shuffle-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  background: var(--jt-surface-strong);
+  border: 1px solid var(--jt-gold);
+  color: var(--jt-gold);
   border-radius: 999px;
-  background: var(--jt-well-bg);
-  overflow: hidden;
-  margin-top: 4px;
-}
-
-.jt-combo-meter-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--jt-accent), var(--jt-gold));
-  transition: width 0.2s ease;
-}
-
-/* ---------- Pressure Meter ---------- */
-.jt-pressure-bar-wrap {
-  background: var(--jt-surface);
-  border: 1px solid var(--jt-tile-border);
-  border-radius: 12px;
-  padding: 7px 11px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.jt-pressure-track {
-  flex: 1;
-  height: 8px;
-  border-radius: 999px;
-  background: var(--jt-well-bg);
-  overflow: hidden;
-}
-
-.jt-pressure-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--jt-accent), #22d3ee);
-  transition: width 0.25s ease, background 0.25s ease;
-}
-
-.jt-pressure-fill.is-high {
-  background: linear-gradient(90deg, #f59e0b, #ef4444);
-}
-
-.jt-pressure-text {
-  font-size: 0.78rem;
+  padding: 4px 12px;
+  font-size: 0.72rem;
   font-weight: 800;
-  font-variant-numeric: tabular-nums;
-  min-width: 66px;
-  text-align: right;
-  color: var(--jt-text-muted);
+  letter-spacing: 0.02em;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.jt-pressure-well.is-shuffling .jt-tile {
+  pointer-events: none;
 }
 
 /* ---------- Central Board ---------- */
@@ -393,6 +356,7 @@
   background: rgba(255, 255, 255, 0.03);
   border-top: 2px solid transparent;
   transition: border-color 0.2s ease;
+  perspective: 720px;
 }
 
 .jt-pressure-col.is-near-top {
@@ -435,10 +399,42 @@
   cursor: grab;
   user-select: none;
   touch-action: none;
-  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1), border-color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease;
   color: #1d1c19;
   --jt-inner-frame: rgba(158, 142, 114, 0.38);
-  overflow: hidden;
+  transform-style: preserve-3d;
+}
+
+.jt-tile.is-face-down {
+  transform: rotateY(180deg);
+}
+
+.jt-tile-face {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.jt-tile-back {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: linear-gradient(160deg, #1b5e43 0%, #0d3b29 100%);
+  border: 1.5px solid rgba(110, 231, 183, 0.45);
+  box-shadow: inset 0 0 0 3px rgba(251, 191, 36, 0.25);
+  transform: rotateY(180deg);
+}
+
+.jt-tile-back-glyph {
+  font-size: 1.25rem;
+  font-weight: 800;
+  color: #fde68a;
+  opacity: 0.9;
 }
 
 .jt-tile.is-hanzi {

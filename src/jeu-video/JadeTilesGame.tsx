@@ -43,8 +43,6 @@ import type {
 } from './jadeTilesTypes';
 import './jadeTiles.css';
 
-const CALM_DURATION_SEC = 120;
-const CALM_PAIRS_PER_WAVE = 6; // 12 tuiles (4x3)
 const PRESSURE_COLS = 4;
 const PRESSURE_MAX_ROWS = 7;
 const PRESSURE_MAX_TILES = PRESSURE_COLS * PRESSURE_MAX_ROWS; // 28
@@ -190,16 +188,17 @@ export function JadeTilesGame({
     }
   });
 
-  const [mode, setMode] = useState<JadeGameMode>('calm');
+  const mode: JadeGameMode = 'pressure';
   const [hskRange, setHskRange] = useState<HskRangeKey>('1');
   const [phase, setPhase] = useState<'playing' | 'paused' | 'summary'>('playing');
+  const [isShuffling, setIsShuffling] = useState(false);
+  const [isTilesFaceDown, setIsTilesFaceDown] = useState(false);
 
   const [tiles, setTiles] = useState<JadeTile[]>([]);
   const [selectedUid, setSelectedUid] = useState<string | null>(null);
   const [mismatchUids, setMismatchUids] = useState<string[]>([]);
   const [hintedUids, setHintedUids] = useState<string[]>([]);
 
-  const [wave, setWave] = useState(1);
   const [score, setScore] = useState(0);
   const [combo, setCombo] = useState(1);
   const [maxCombo, setMaxCombo] = useState(1);
@@ -208,7 +207,6 @@ export function JadeTilesGame({
   const [hintsRemaining, setHintsRemaining] = useState(3);
   const [hintsUsed, setHintsUsed] = useState(0);
 
-  const [timeLeftSec, setTimeLeftSec] = useState(CALM_DURATION_SEC);
   const [pressureTimeMs, setPressureTimeMs] = useState(PRESSURE_INITIAL_MS);
   const [timerDelta, setTimerDelta] = useState<{ id: number; text: string; positive: boolean } | null>(null);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -239,6 +237,9 @@ export function JadeTilesGame({
   const pendingHalvesRef = useRef<PendingHalf[]>([]);
   const sessionModelRef = useRef<Map<number, SessionWordModelEntry>>(new Map());
   const spawnStepRef = useRef(0);
+  const dropSeqRef = useRef(0);
+  const recentDropMatchStreakRef = useRef(0);
+  const shuffleTimersRef = useRef<number[]>([]);
 
   const vocabPool = useMemo(() => buildJadeVocabPool(hskRange, progress), [hskRange, progress]);
 
@@ -273,27 +274,6 @@ export function JadeTilesGame({
     if (ratio > 0.75) return 'relief';
     return 'neutral';
   }, []);
-
-  const spawnCalmWave = useCallback(
-    (pool: JadeTileVocabItem[], excludeIds: Set<number> = new Set()): JadeTile[] => {
-      spawnStepRef.current += 1;
-      const picked = pickAdaptiveVocab({
-        pool,
-        count: CALM_PAIRS_PER_WAVE,
-        excludeIds,
-        sessionModel: sessionModelRef.current,
-        currentStep: spawnStepRef.current,
-        tensionMode: 'neutral',
-      });
-      const rawTiles: JadeTile[] = [];
-      picked.forEach((v, idx) => {
-        const [t1, t2] = makePairTiles(v, [idx % 4, (idx + 2) % 4]);
-        rawTiles.push(t1, t2);
-      });
-      return shuffleArray(rawTiles);
-    },
-    []
-  );
 
   const spawnInitialPressure = useCallback((pool: JadeTileVocabItem[]): JadeTile[] => {
     pendingHalvesRef.current = [];
@@ -337,20 +317,25 @@ export function JadeTilesGame({
   }, []);
 
   const startNewGame = useCallback(
-    (targetMode: JadeGameMode = mode, targetRange: HskRangeKey = hskRange) => {
+    (targetRange: HskRangeKey = hskRange) => {
       if (mismatchTimerRef.current) {
         window.clearTimeout(mismatchTimerRef.current);
         mismatchTimerRef.current = null;
       }
+      shuffleTimersRef.current.forEach((id) => window.clearTimeout(id));
+      shuffleTimersRef.current = [];
       const pool = buildJadeVocabPool(targetRange, progress);
       encountersRef.current = new Map();
       pendingHalvesRef.current = [];
       sessionModelRef.current = new Map();
       spawnStepRef.current = 0;
+      dropSeqRef.current = 0;
+      recentDropMatchStreakRef.current = 0;
+      setIsTilesFaceDown(false);
+      setIsShuffling(false);
       setSelectedUid(null);
       setMismatchUids([]);
       setHintedUids([]);
-      setWave(1);
       setScore(0);
       setCombo(1);
       setMaxCombo(1);
@@ -358,7 +343,6 @@ export function JadeTilesGame({
       setMistakes(0);
       setHintsRemaining(3);
       setHintsUsed(0);
-      setTimeLeftSec(CALM_DURATION_SEC);
       setPressureTimeMs(PRESSURE_INITIAL_MS);
       setTimerDelta(null);
       setElapsedSec(0);
@@ -366,21 +350,16 @@ export function JadeTilesGame({
       setInspectedWord(null);
       setSessionId((s) => s + 1);
       setPhase('playing');
-
-      if (targetMode === 'calm') {
-        setTiles(spawnCalmWave(pool));
-      } else {
-        setTiles(spawnInitialPressure(pool));
-      }
+      setTiles(spawnInitialPressure(pool));
     },
-    [hskRange, mode, progress, spawnCalmWave, spawnInitialPressure]
+    [hskRange, progress, spawnInitialPressure]
   );
 
-  // Initialise la partie au montage ou lors d'un changement de mode / plage HSK
+  // Initialise la partie au montage ou lors d'un changement de plage HSK
   useEffect(() => {
-    startNewGame(mode, hskRange);
+    startNewGame(hskRange);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, hskRange]);
+  }, [hskRange]);
 
   const finishGame = useCallback(
     (endReason: 'timeout' | 'overflow' | 'manual') => {
@@ -399,12 +378,12 @@ export function JadeTilesGame({
         mode,
         hskRange,
         score,
-        wave,
+        wave: 1,
         maxCombo,
         pairsMatched,
         mistakes,
         hintsUsed,
-        durationSec: mode === 'calm' ? CALM_DURATION_SEC - timeLeftSec : elapsedSec,
+        durationSec: elapsedSec,
         endReason,
         encounters,
       });
@@ -424,8 +403,6 @@ export function JadeTilesGame({
       score,
       soundEnabled,
       store,
-      timeLeftSec,
-      wave,
     ]
   );
 
@@ -473,6 +450,7 @@ export function JadeTilesGame({
       const [item, ...rest] = pending;
       pendingHalvesRef.current = rest.map((p) => ({ ...p, dropsWaited: p.dropsWaited + 1 }));
       tileSeq += 1;
+      dropSeqRef.current += 1;
       const newTile: JadeTile = {
         uid: `jt-${tileSeq}-${item.missingKind === 'hanzi' ? 'h' : 'm'}`,
         vocabId: item.vocab.id,
@@ -480,6 +458,8 @@ export function JadeTilesGame({
         vocab: item.vocab,
         col: targetCol,
         isNew: true,
+        spawnedAtMs: Date.now(),
+        dropSeq: dropSeqRef.current,
       };
       setTiles((prev) => [...prev, newTile]);
       return;
@@ -520,6 +500,7 @@ export function JadeTilesGame({
     ];
 
     tileSeq += 1;
+    dropSeqRef.current += 1;
     const newTile: JadeTile = {
       uid: `jt-${tileSeq}-${dropKind === 'hanzi' ? 'h' : 'm'}`,
       vocabId: nextVocab.id,
@@ -528,26 +509,99 @@ export function JadeTilesGame({
       col: targetCol,
       isNew: true,
       spawnedAtMs: Date.now(),
+      dropSeq: dropSeqRef.current,
     };
     setTiles((prev) => [...prev, newTile]);
   }, [finishGame, getTensionMode, vocabPool]);
 
-  // Horloge principale (décompte en Calm, chrono écoulé en Pressure)
-  useEffect(() => {
-    if (phase !== 'playing') return;
-    const id = window.setInterval(() => {
-      if (mode === 'calm') {
-        setTimeLeftSec((prev) => (prev <= 1 ? 0 : prev - 1));
-      } else {
-        setElapsedSec((prev) => prev + 1);
+  // Retourne les tuiles, attend ~1s, remplace par de nouvelles paires puis retourne face visible
+  const triggerGridShuffle = useCallback(
+    (remainingTiles: JadeTile[]) => {
+      if (remainingTiles.length < 2) {
+        setTiles(remainingTiles);
+        return;
       }
+
+      shuffleTimersRef.current.forEach((id) => window.clearTimeout(id));
+      shuffleTimersRef.current = [];
+
+      setSelectedUid(null);
+      setHintedUids([]);
+      setIsShuffling(true);
+      setTiles(remainingTiles.map((t) => ({ ...t, isNew: false })));
+      setIsTilesFaceDown(true);
+
+      const pairCount = Math.min(
+        PRESSURE_MAX_TILES / 2,
+        Math.max(2, Math.round(remainingTiles.length / 2))
+      );
+      const excludeIds = new Set(remainingTiles.map((t) => t.vocabId));
+
+      const swapTimer = window.setTimeout(() => {
+        pendingHalvesRef.current = [];
+        spawnStepRef.current += 1;
+        const picked = pickAdaptiveVocab({
+          pool: vocabPool,
+          count: pairCount,
+          excludeIds,
+          sessionModel: sessionModelRef.current,
+          currentStep: spawnStepRef.current,
+          tensionMode: getTensionMode(pairCount * 2),
+        });
+
+        const colSlots: number[] = [];
+        for (let r = 0; r < PRESSURE_MAX_ROWS; r++) {
+          for (let c = 0; c < PRESSURE_COLS; c++) {
+            colSlots.push(c);
+          }
+        }
+        const shuffledCols = shuffleArray(colSlots.slice(0, pairCount * 2));
+        const freshTiles: JadeTile[] = [];
+        picked.forEach((vocab, idx) => {
+          const [t1, t2] = makePairTiles(vocab, [
+            shuffledCols[idx * 2] ?? idx % PRESSURE_COLS,
+            shuffledCols[idx * 2 + 1] ?? (idx + 2) % PRESSURE_COLS,
+          ]);
+          freshTiles.push(
+            { ...t1, isNew: false },
+            { ...t2, isNew: false }
+          );
+        });
+        setTiles(shuffleArray(freshTiles));
+      }, 450);
+
+      const flipUpTimer = window.setTimeout(() => {
+        setIsTilesFaceDown(false);
+      }, 1280);
+
+      const resumeTimer = window.setTimeout(() => {
+        setIsShuffling(false);
+        shuffleTimersRef.current = [];
+      }, 1580);
+
+      shuffleTimersRef.current = [swapTimer, flipUpTimer, resumeTimer];
+    },
+    [getTensionMode, vocabPool]
+  );
+
+  useEffect(() => {
+    return () => {
+      shuffleTimersRef.current.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
+
+  // Horloge principale (chrono écoulé en Classic · Pressure, mis en pause pendant le mélange)
+  useEffect(() => {
+    if (phase !== 'playing' || isShuffling) return;
+    const id = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
     }, 1000);
     return () => window.clearInterval(id);
-  }, [mode, phase]);
+  }, [isShuffling, phase]);
 
   // Décompte précis (200 ms) du timer en Classic · Pressure
   useEffect(() => {
-    if (phase !== 'playing' || mode !== 'pressure') return;
+    if (phase !== 'playing' || isShuffling) return;
     const id = window.setInterval(() => {
       setPressureTimeMs((prev) => {
         if (prev <= 200) {
@@ -558,14 +612,7 @@ export function JadeTilesGame({
       });
     }, 200);
     return () => window.clearInterval(id);
-  }, [finishGame, mode, phase]);
-
-  // Fin automatique lorsque le timer Calm atteint 0
-  useEffect(() => {
-    if (phase === 'playing' && mode === 'calm' && timeLeftSec === 0) {
-      finishGame('timeout');
-    }
-  }, [finishGame, mode, phase, timeLeftSec]);
+  }, [finishGame, isShuffling, phase]);
 
   const dropOnePressureTileRef = useRef(dropOnePressureTile);
   dropOnePressureTileRef.current = dropOnePressureTile;
@@ -573,7 +620,7 @@ export function JadeTilesGame({
   // Chute automatique aléatoire et progressive en Classic · Pressure
   // (ne dépend PAS de elapsedSec ni de dropOnePressureTile pour ne jamais annuler le timer chaque seconde)
   useEffect(() => {
-    if (phase !== 'playing' || mode !== 'pressure') return;
+    if (phase !== 'playing' || isShuffling) return;
     let cancelled = false;
     let timerId: number | null = null;
 
@@ -597,7 +644,7 @@ export function JadeTilesGame({
       cancelled = true;
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [mode, phase, sessionId]);
+  }, [isShuffling, phase, sessionId]);
 
   const spawnParticleBurst = useCallback((x: number, y: number) => {
     burstSeqRef.current += 1;
@@ -676,46 +723,55 @@ export function JadeTilesGame({
           (p) => p.vocab.id !== second.vocabId
         );
 
-        if (mode === 'calm') {
-          if (remaining.length === 0) {
-            jadeSfx.waveClear(soundEnabled);
-            setWave((w) => w + 1);
-            const exclude = new Set([second.vocabId]);
-            setTiles(spawnCalmWave(vocabPool, exclude));
-          } else {
-            setTiles(remaining);
-          }
-        } else {
-          // Pressure mode : bonus de secondes selon le combo, pas de Waves
-          const bonusMs = getPressureComboBonusMs(nextCombo);
-          setPressureTimeMs((prev) => Math.min(PRESSURE_MAX_MS, prev + bonusMs));
-          flashTimerDelta(bonusMs);
+        // Pressure mode : bonus de secondes selon le combo, pas de Waves
+        const bonusMs = getPressureComboBonusMs(nextCombo);
+        setPressureTimeMs((prev) => Math.min(PRESSURE_MAX_MS, prev + bonusMs));
+        flashTimerDelta(bonusMs);
 
-          if (remaining.length === 0) {
-            jadeSfx.waveClear(soundEnabled);
-            setScore((s) => s + 50);
-            setPressureTimeMs((prev) => Math.min(PRESSURE_MAX_MS, prev + 3000));
-            spawnStepRef.current += 1;
-            const picked = pickAdaptiveVocab({
-              pool: vocabPool,
-              count: 3,
-              sessionModel: sessionModelRef.current,
-              currentStep: spawnStepRef.current,
-              tensionMode: 'challenge',
-            });
-            const fresh: JadeTile[] = [];
-            picked.forEach((v, idx) => {
-              const [t1, t2] = makePairTiles(v, [idx % 4, (idx + 2) % 4]);
-              fresh.push(t1, t2);
-            });
-            setTiles(fresh);
-          } else {
-            setTiles(remaining);
-          }
+        // Détecte si le joueur enchaîne > 3 paires de tuiles fraîchement tombées d'affilée
+        const d1 = first.dropSeq ?? 0;
+        const d2 = second.dropSeq ?? 0;
+        const isRecentDropPair =
+          d1 > 0 &&
+          d2 > 0 &&
+          dropSeqRef.current - Math.min(d1, d2) <= 5 &&
+          Math.abs(d1 - d2) <= 3;
+
+        if (isRecentDropPair) {
+          recentDropMatchStreakRef.current += 1;
+        } else {
+          recentDropMatchStreakRef.current = 0;
+        }
+
+        if (remaining.length === 0) {
+          recentDropMatchStreakRef.current = 0;
+          jadeSfx.waveClear(soundEnabled);
+          setScore((s) => s + 50);
+          setPressureTimeMs((prev) => Math.min(PRESSURE_MAX_MS, prev + 3000));
+          spawnStepRef.current += 1;
+          const picked = pickAdaptiveVocab({
+            pool: vocabPool,
+            count: 3,
+            sessionModel: sessionModelRef.current,
+            currentStep: spawnStepRef.current,
+            tensionMode: 'challenge',
+          });
+          const fresh: JadeTile[] = [];
+          picked.forEach((v, idx) => {
+            const [t1, t2] = makePairTiles(v, [idx % 4, (idx + 2) % 4]);
+            fresh.push(t1, t2);
+          });
+          setTiles(fresh);
+        } else if (recentDropMatchStreakRef.current > 3 && remaining.length >= 2) {
+          recentDropMatchStreakRef.current = 0;
+          triggerGridShuffle(remaining);
+        } else {
+          setTiles(remaining);
         }
       } else {
         // Erreur d'association
         jadeSfx.mismatch(soundEnabled);
+        recentDropMatchStreakRef.current = 0;
         setCombo(1);
         setMistakes((m) => m + 1);
         setSelectedUid(null);
@@ -739,18 +795,16 @@ export function JadeTilesGame({
           bumpMistake(second.vocabId);
         }
 
-        if (mode === 'pressure') {
-          flashTimerDelta(-PRESSURE_ERROR_PENALTY_MS);
-          setPressureTimeMs((prev) => {
-            const next = prev - PRESSURE_ERROR_PENALTY_MS;
-            if (next <= 0) {
-              window.setTimeout(() => finishGame('timeout'), 0);
-              return 0;
-            }
-            return next;
-          });
-          dropOnePressureTile();
-        }
+        flashTimerDelta(-PRESSURE_ERROR_PENALTY_MS);
+        setPressureTimeMs((prev) => {
+          const next = prev - PRESSURE_ERROR_PENALTY_MS;
+          if (next <= 0) {
+            window.setTimeout(() => finishGame('timeout'), 0);
+            return 0;
+          }
+          return next;
+        });
+        dropOnePressureTile();
 
         if (mismatchTimerRef.current) {
           window.clearTimeout(mismatchTimerRef.current);
@@ -766,19 +820,18 @@ export function JadeTilesGame({
       dropOnePressureTile,
       finishGame,
       flashTimerDelta,
-      mode,
       pairsMatched,
       recordEncounter,
       soundEnabled,
-      spawnCalmWave,
       spawnParticleBurst,
+      triggerGridShuffle,
       vocabPool,
     ]
   );
 
   const handleTileTap = useCallback(
     (tile: JadeTile, center: { x: number; y: number }) => {
-      if (phase !== 'playing' || mismatchUids.length > 0) return;
+      if (phase !== 'playing' || isShuffling || mismatchUids.length > 0) return;
 
       if (selectedUid === tile.uid) {
         setSelectedUid(null);
@@ -799,7 +852,7 @@ export function JadeTilesGame({
 
       attemptMatch(first, tile, center);
     },
-    [attemptMatch, mismatchUids.length, phase, selectedUid, soundEnabled]
+    [attemptMatch, isShuffling, mismatchUids.length, phase, selectedUid, soundEnabled]
   );
 
   const findDropTargetAt = useCallback((clientX: number, clientY: number, sourceUid: string) => {
@@ -828,7 +881,7 @@ export function JadeTilesGame({
     e: React.PointerEvent<HTMLButtonElement>,
     tile: JadeTile
   ) => {
-    if (phase !== 'playing' || mismatchUids.length > 0) return;
+    if (phase !== 'playing' || isShuffling || mismatchUids.length > 0) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
     const rect = e.currentTarget.getBoundingClientRect();
@@ -918,7 +971,7 @@ export function JadeTilesGame({
   };
 
   const handleHint = () => {
-    if (phase !== 'playing' || hintsRemaining <= 0) return;
+    if (phase !== 'playing' || isShuffling || hintsRemaining <= 0) return;
 
     // Trouve une paire valide présente sur le plateau
     const byVocab = new Map<number, JadeTile[]>();
@@ -951,7 +1004,6 @@ export function JadeTilesGame({
     }
   };
 
-  const fillPercent = Math.min(100, Math.round((tiles.length / PRESSURE_MAX_TILES) * 100));
   const opponentId: ProfileId = activeProfile === 'matthieu' ? 'agathe' : 'matthieu';
   const myLabel = activeProfile === 'matthieu' ? 'Mathieu' : 'Agathe';
   const opponentLabel = opponentId === 'matthieu' ? 'Mathieu' : 'Agathe';
@@ -1000,21 +1052,27 @@ export function JadeTilesGame({
           isDraggingSource ? 'is-dragging-source' : '',
           isDropTarget ? 'is-drop-target' : '',
           tile.isNew ? 'is-new' : '',
+          isTilesFaceDown ? 'is-face-down' : '',
         ]
           .filter(Boolean)
           .join(' ')}
       >
-        {tile.kind === 'hanzi' ? (
-          <>
-            <span className="jt-tile-numeral" aria-hidden="true">
-              {getMahjongNumeral(tile.vocab.hskLevel)}
-            </span>
-            <span className="jt-tile-hanzi">{tile.vocab.hanzi}</span>
-            <span className="jt-tile-pinyin">{tile.vocab.pinyin}</span>
-          </>
-        ) : (
-          <span className="jt-tile-meaning">{tile.vocab.meaning}</span>
-        )}
+        <span className="jt-tile-face jt-tile-front">
+          {tile.kind === 'hanzi' ? (
+            <>
+              <span className="jt-tile-numeral" aria-hidden="true">
+                {getMahjongNumeral(tile.vocab.hskLevel)}
+              </span>
+              <span className="jt-tile-hanzi">{tile.vocab.hanzi}</span>
+              <span className="jt-tile-pinyin">{tile.vocab.pinyin}</span>
+            </>
+          ) : (
+            <span className="jt-tile-meaning">{tile.vocab.meaning}</span>
+          )}
+        </span>
+        <span className="jt-tile-face jt-tile-back" aria-hidden="true">
+          <span className="jt-tile-back-glyph">玉</span>
+        </span>
       </button>
     );
   };
@@ -1041,6 +1099,21 @@ export function JadeTilesGame({
             </div>
 
             <div className="jt-top-actions">
+              <div className="jt-timer-wrap">
+                <div
+                  className={`jt-timer-pill ${pressureTimeMs <= 12000 ? 'is-warning' : ''}`}
+                >
+                  {formatClock(Math.ceil(pressureTimeMs / 1000))}
+                </div>
+                {timerDelta && (
+                  <span
+                    key={timerDelta.id}
+                    className={`jt-timer-delta ${timerDelta.positive ? 'is-plus' : 'is-minus'}`}
+                  >
+                    {timerDelta.text}
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 className="jt-chip-btn"
@@ -1048,7 +1121,7 @@ export function JadeTilesGame({
                 aria-label="Changer de thème"
               >
                 {theme === 'jade-night' ? <Moon size={13} /> : <Sun size={13} />}
-                {theme === 'jade-night' ? 'Jade Night' : 'Jade Day'}
+                {theme === 'jade-night' ? 'Night' : 'Day'}
               </button>
             </div>
           </div>
@@ -1065,124 +1138,45 @@ export function JadeTilesGame({
               </button>
             ))}
           </div>
-
-          <div className="jt-controls-row">
-            <div className="jt-mode-tabs" role="tablist" aria-label="Mode de jeu">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'calm'}
-                className={`jt-mode-tab ${mode === 'calm' ? 'is-active' : ''}`}
-                onClick={() => setMode('calm')}
-              >
-                Classic · Calm
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === 'pressure'}
-                className={`jt-mode-tab ${mode === 'pressure' ? 'is-active' : ''}`}
-                onClick={() => setMode('pressure')}
-              >
-                Classic · Pressure
-              </button>
-            </div>
-
-            <div className="jt-timer-wrap">
-              <div
-                className={`jt-timer-pill ${
-                  (mode === 'calm' && timeLeftSec <= 15) ||
-                  (mode === 'pressure' && pressureTimeMs <= 12000)
-                    ? 'is-warning'
-                    : ''
-                }`}
-              >
-                {mode === 'calm'
-                  ? formatClock(timeLeftSec)
-                  : formatClock(Math.ceil(pressureTimeMs / 1000))}
-              </div>
-              {timerDelta && (
-                <span
-                  key={timerDelta.id}
-                  className={`jt-timer-delta ${timerDelta.positive ? 'is-plus' : 'is-minus'}`}
-                >
-                  {timerDelta.text}
-                </span>
-              )}
-            </div>
-          </div>
         </header>
 
-        {/* Ligne de statistiques */}
-        <section className="jt-stats-row" aria-label="Statistiques de partie">
-          <div className="jt-stat-card">
-            <span className="jt-stat-label">{mode === 'calm' ? 'Wave' : 'Paires'}</span>
-            <span className="jt-stat-value">
-              {mode === 'calm' ? `Wave ${wave}` : pairsMatched}
-            </span>
-          </div>
-          <div className="jt-stat-card">
-            <span className="jt-stat-label">Score</span>
-            <span className="jt-stat-value">{score}</span>
-          </div>
-          <div className="jt-stat-card">
-            <span className="jt-stat-label">Combo</span>
-            <span className="jt-stat-value is-combo">x{combo}</span>
-            {mode === 'pressure' && (
-              <>
-                <span className="jt-combo-sub">
-                  +{(getPressureComboBonusMs(nextComboValue(combo)) / 1000).toFixed(1)}s/paire
-                </span>
-                <div className="jt-combo-meter">
-                  <div
-                    className="jt-combo-meter-fill"
-                    style={{
-                      width: `${Math.round(
-                        ((COMBO_LADDER.indexOf(combo as (typeof COMBO_LADDER)[number]) + 1) /
-                          COMBO_LADDER.length) *
-                          100
-                      )}%`,
-                    }}
-                  />
-                </div>
-              </>
-            )}
-          </div>
+        {/* Ligne de statistiques compacte */}
+        <section className="jt-stats-compact" aria-label="Statistiques de partie">
+          <span className="jt-stat-mini">
+            <span className="jt-stat-mini-label">Paires</span>
+            <strong className="jt-stat-mini-val">{pairsMatched}</strong>
+          </span>
+          <span className="jt-stat-mini">
+            <span className="jt-stat-mini-label">Score</span>
+            <strong className="jt-stat-mini-val">{score}</strong>
+          </span>
+          <span className="jt-stat-mini">
+            <span className="jt-stat-mini-label">Combo</span>
+            <strong className="jt-stat-mini-val is-combo">x{combo}</strong>
+          </span>
         </section>
-
-        {/* Indicateur de remplissage en mode Pressure */}
-        {mode === 'pressure' && phase !== 'summary' && (
-          <div className="jt-pressure-bar-wrap">
-            <div className="jt-pressure-track">
-              <div
-                className={`jt-pressure-fill ${fillPercent >= 75 ? 'is-high' : ''}`}
-                style={{ width: `${fillPercent}%` }}
-              />
-            </div>
-            <span className="jt-pressure-text">{fillPercent}% full</span>
-          </div>
-        )}
 
         {/* Zone centrale : Plateau ou Récapitulatif de fin */}
         {phase !== 'summary' ? (
           <>
             <main className="jt-board-wrap">
-              {mode === 'calm' ? (
-                <div className="jt-calm-grid">{tiles.map(renderTileButton)}</div>
-              ) : (
-                <div className="jt-pressure-well">
-                  {pressureColumns.map((colTiles, colIdx) => (
-                    <div
-                      key={colIdx}
-                      className={`jt-pressure-col ${
-                        colTiles.length >= PRESSURE_MAX_ROWS - 1 ? 'is-near-top' : ''
-                      }`}
-                    >
-                      {colTiles.map(renderTileButton)}
-                    </div>
-                  ))}
+              {isShuffling && (
+                <div className="jt-shuffle-banner" role="status" aria-live="polite">
+                  Nouvelles paires…
                 </div>
               )}
+              <div className={`jt-pressure-well ${isShuffling ? 'is-shuffling' : ''}`}>
+                {pressureColumns.map((colTiles, colIdx) => (
+                  <div
+                    key={colIdx}
+                    className={`jt-pressure-col ${
+                      colTiles.length >= PRESSURE_MAX_ROWS - 1 ? 'is-near-top' : ''
+                    }`}
+                  >
+                    {colTiles.map(renderTileButton)}
+                  </div>
+                ))}
+              </div>
 
               {phase === 'paused' && (
                 <div className="jt-pause-overlay">
@@ -1208,7 +1202,7 @@ export function JadeTilesGame({
                     <button
                       type="button"
                       className="jt-secondary-btn"
-                      onClick={() => startNewGame(mode, hskRange)}
+                      onClick={() => startNewGame(hskRange)}
                     >
                       <RotateCcw size={15} /> Recommencer
                     </button>
@@ -1222,7 +1216,7 @@ export function JadeTilesGame({
               <button
                 type="button"
                 className="jt-action-btn"
-                disabled={phase !== 'playing' || hintsRemaining <= 0}
+                disabled={phase !== 'playing' || isShuffling || hintsRemaining <= 0}
                 onClick={handleHint}
               >
                 <Lightbulb size={16} />
@@ -1242,6 +1236,7 @@ export function JadeTilesGame({
               <button
                 type="button"
                 className="jt-action-btn"
+                disabled={isShuffling}
                 onClick={() => setPhase((p) => (p === 'paused' ? 'playing' : 'paused'))}
               >
                 {phase === 'paused' ? <Play size={16} /> : <Pause size={16} />}
@@ -1256,7 +1251,7 @@ export function JadeTilesGame({
                 <div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--jt-text-muted)', fontWeight: 700 }}>
                     {summary.endReason === 'timeout'
-                      ? 'Temps écoulé · Classic Calm'
+                      ? 'Temps écoulé · Classic Pressure'
                       : summary.endReason === 'overflow'
                       ? 'Grille saturée · Classic Pressure'
                       : 'Partie terminée'}
@@ -1269,7 +1264,7 @@ export function JadeTilesGame({
               </div>
 
               <div style={{ fontSize: '0.8rem', color: 'var(--jt-text-muted)' }}>
-                Wave {summary.wave} · {summary.pairsMatched} paires · Combo max x{summary.maxCombo} ·{' '}
+                {summary.pairsMatched} paires · Combo max x{summary.maxCombo} ·{' '}
                 {summary.mistakes} erreur{summary.mistakes > 1 ? 's' : ''}
               </div>
 
@@ -1353,7 +1348,7 @@ export function JadeTilesGame({
                   type="button"
                   className="jt-primary-btn"
                   style={{ flex: 1 }}
-                  onClick={() => startNewGame(mode, hskRange)}
+                  onClick={() => startNewGame(hskRange)}
                 >
                   <RotateCcw size={16} /> Rejouer
                 </button>

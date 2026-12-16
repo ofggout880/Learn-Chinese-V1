@@ -156,16 +156,14 @@ describe('Tetra HSK (jeu-video)', () => {
     expect(lateMid.maxMs).toBeLessThan(earlyMid.minMs);
   });
 
-  it('affiche Tetra HSK, permet de basculer en Pressure (20/28 = 71% full, 1:30) et d’y accéder depuis le bouton du Dashboard', () => {
+  it('affiche Tetra HSK directement en Classic · Pressure (20 tuiles, 1:30, sans barre % full) et permet d’y accéder depuis le Dashboard', () => {
     const gameRender = render(<JadeTilesGame activeProfile="matthieu" />);
 
     expect(screen.getByText('Tetra HSK')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Tous' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'HSK 1' })).toBeTruthy();
-    expect(screen.getByText('Wave 1')).toBeTruthy();
-
-    fireEvent.click(screen.getByRole('tab', { name: /Classic · Pressure/i }));
-    expect(screen.getByText('71% full')).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: /Classic · Calm/i })).toBeNull();
+    expect(screen.queryByText(/% full/i)).toBeNull();
     expect(screen.getByText('1:30')).toBeTruthy();
     expect(screen.getByText('Paires')).toBeTruthy();
 
@@ -189,7 +187,6 @@ describe('Tetra HSK (jeu-video)', () => {
     vi.useFakeTimers();
     const { container } = render(<JadeTilesGame activeProfile="matthieu" />);
 
-    fireEvent.click(screen.getByRole('tab', { name: /Classic · Pressure/i }));
     expect(container.querySelectorAll('[data-tile-uid]').length).toBe(20);
 
     for (let i = 0; i < 21; i++) {
