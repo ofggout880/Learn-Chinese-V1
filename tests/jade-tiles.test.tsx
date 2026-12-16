@@ -7,9 +7,12 @@ import {
   TETRA_SCORE_NOTE_ID,
   buildJadeVocabPool,
   buildSyncedHighScores,
+  computeHardTileProbability,
+  computeMatchScore,
   computeNextPressureDropDelayMs,
   extractProfileTetraScores,
   recordTetraScoreInProfile,
+  rollIsHardTile,
 } from '../src/jeu-video';
 import {
   createEmptyProfileState,
@@ -198,5 +201,62 @@ describe('Tetra HSK (jeu-video)', () => {
       });
     }
     expect(container.querySelectorAll('[data-tile-uid]').length).toBeGreaterThanOrEqual(21);
+  });
+
+  it('fait évoluer la probabilité des tuiles Hard de 20 % à 30 % selon le temps écoulé', () => {
+    expect(computeHardTileProbability(0, 'pressure')).toBeCloseTo(0.2);
+    expect(computeHardTileProbability(150, 'pressure')).toBeCloseTo(0.25);
+    expect(computeHardTileProbability(300, 'pressure')).toBeCloseTo(0.3);
+    expect(computeHardTileProbability(600, 'pressure')).toBeCloseTo(0.3);
+
+    expect(computeHardTileProbability(0, 'calm')).toBeCloseTo(0.2);
+    expect(computeHardTileProbability(60, 'calm')).toBeCloseTo(0.25);
+    expect(computeHardTileProbability(120, 'calm')).toBeCloseTo(0.3);
+
+    expect(rollIsHardTile(0, 'pressure', () => 0.19)).toBe(true);
+    expect(rollIsHardTile(0, 'pressure', () => 0.21)).toBe(false);
+    expect(rollIsHardTile(300, 'pressure', () => 0.29)).toBe(true);
+  });
+
+  it('valorise le score des paires Hard à 15 * combo contre 10 * combo en normal', () => {
+    expect(computeMatchScore(2, false)).toBe(20);
+    expect(computeMatchScore(2, true)).toBe(30);
+    expect(computeMatchScore(5, false)).toBe(50);
+    expect(computeMatchScore(5, true)).toBe(75);
+  });
+
+  it('affiche les tuiles hanzi Hard sans pinyin (.is-hard) et les tuiles hanzi normales avec pinyin', () => {
+    let callIdx = 0;
+    const randSpy = vi.spyOn(Math, 'random').mockImplementation(() => {
+      callIdx += 1;
+      // Alterne des valeurs basses (< 0.20) et hautes (> 0.30) pour produire à la fois des tuiles Hard et normales
+      return (callIdx % 5) * 0.22;
+    });
+    try {
+      const { container, unmount } = render(<JadeTilesGame activeProfile="matthieu" />);
+      fireEvent.click(screen.getByRole('tab', { name: /Classic · Pressure/i }));
+
+      const hardHanziTiles = Array.from(container.querySelectorAll('.jt-tile.is-hanzi.is-hard'));
+      const normalHanziTiles = Array.from(
+        container.querySelectorAll('.jt-tile.is-hanzi:not(.is-hard)')
+      );
+      const hardMeaningTiles = container.querySelectorAll('.jt-tile.is-meaning.is-hard');
+
+      expect(hardHanziTiles.length).toBeGreaterThan(0);
+      expect(normalHanziTiles.length).toBeGreaterThan(0);
+      expect(hardMeaningTiles.length).toBe(0);
+
+      for (const tile of hardHanziTiles) {
+        expect(tile.querySelector('.jt-tile-hanzi')?.textContent?.trim().length).toBeGreaterThan(0);
+        expect(tile.querySelector('.jt-tile-pinyin')).toBeNull();
+      }
+      for (const tile of normalHanziTiles) {
+        expect(tile.querySelector('.jt-tile-hanzi')?.textContent?.trim().length).toBeGreaterThan(0);
+        expect(tile.querySelector('.jt-tile-pinyin')?.textContent?.trim().length).toBeGreaterThan(0);
+      }
+      unmount();
+    } finally {
+      randSpy.mockRestore();
+    }
   });
 });

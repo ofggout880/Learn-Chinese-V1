@@ -50,6 +50,8 @@ export interface JadeTile {
   isNew?: boolean;
   /** Horodatage d'apparition pour mesurer la latence de résolution */
   spawnedAtMs?: number;
+  /** Tuile hanzi difficile : affiche uniquement le caractère chinois sans pinyin */
+  isHard?: boolean;
 }
 
 export interface JadeWordEncounter {
