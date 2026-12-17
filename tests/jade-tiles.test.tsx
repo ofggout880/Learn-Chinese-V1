@@ -200,19 +200,19 @@ describe('Tetra HSK (jeu-video)', () => {
     expect(container.querySelectorAll('[data-tile-uid]').length).toBeGreaterThanOrEqual(21);
   });
 
-  it('fait évoluer la probabilité des tuiles Hard de 20 % à 30 % selon le temps écoulé', () => {
-    expect(computeHardTileProbability(0, 'pressure')).toBeCloseTo(0.2);
-    expect(computeHardTileProbability(150, 'pressure')).toBeCloseTo(0.25);
-    expect(computeHardTileProbability(300, 'pressure')).toBeCloseTo(0.3);
-    expect(computeHardTileProbability(600, 'pressure')).toBeCloseTo(0.3);
+  it('fait évoluer la probabilité des tuiles Hard de 25 % à 40 % selon le temps écoulé', () => {
+    expect(computeHardTileProbability(0, 'pressure')).toBeCloseTo(0.25);
+    expect(computeHardTileProbability(150, 'pressure')).toBeCloseTo(0.325);
+    expect(computeHardTileProbability(300, 'pressure')).toBeCloseTo(0.4);
+    expect(computeHardTileProbability(600, 'pressure')).toBeCloseTo(0.4);
 
-    expect(computeHardTileProbability(0, 'calm')).toBeCloseTo(0.2);
-    expect(computeHardTileProbability(60, 'calm')).toBeCloseTo(0.25);
-    expect(computeHardTileProbability(120, 'calm')).toBeCloseTo(0.3);
+    expect(computeHardTileProbability(0, 'calm')).toBeCloseTo(0.25);
+    expect(computeHardTileProbability(60, 'calm')).toBeCloseTo(0.325);
+    expect(computeHardTileProbability(120, 'calm')).toBeCloseTo(0.4);
 
-    expect(rollIsHardTile(0, 'pressure', () => 0.19)).toBe(true);
-    expect(rollIsHardTile(0, 'pressure', () => 0.21)).toBe(false);
-    expect(rollIsHardTile(300, 'pressure', () => 0.29)).toBe(true);
+    expect(rollIsHardTile(0, 'pressure', () => 0.24)).toBe(true);
+    expect(rollIsHardTile(0, 'pressure', () => 0.26)).toBe(false);
+    expect(rollIsHardTile(300, 'pressure', () => 0.39)).toBe(true);
   });
 
   it('valorise le score des paires Hard à 15 * combo contre 10 * combo en normal', () => {

@@ -265,8 +265,8 @@ export function computeNextPressureDropDelayMs(
   maxTiles = 28
 ): { minMs: number; maxMs: number; delayMs: number } {
   const timeRatio = Math.min(1, Math.max(0, elapsedSec) / 300);
-  const baseMin = 4800 - timeRatio * 2700; // 4.8s -> 2.1s
-  const baseMax = 6200 - timeRatio * 3200; // 6.2s -> 3.0s
+  const baseMin = 2900 - timeRatio * 1100; // 2.9s -> 1.8s
+  const baseMax = 3800 - timeRatio * 1300; // 3.8s -> 2.5s
 
   const fillRatio = maxTiles > 0 ? tileCount / maxTiles : 0.5;
   let fillMultiplier = 1.0;
@@ -470,8 +470,8 @@ export function recordTetraScoreInProfile(
   };
 }
 
-export const HARD_TILE_MIN_PROB = 0.2;
-export const HARD_TILE_MAX_PROB = 0.3;
+export const HARD_TILE_MIN_PROB = 0.25;
+export const HARD_TILE_MAX_PROB = 0.4;
 export const BASE_MATCH_POINTS = 10;
 export const HARD_MATCH_POINTS = 15;
 
