@@ -956,49 +956,57 @@ export function LessonView({
               )}
 
               {q.kind === 'pair-match' && q.matchPairs && (
-                <div className="pair-match-grid">
-                  <div className="pair-match-col">
-                    {q.matchPairs.leftOrder.map((item) => {
-                      const isMatched = matchedIds.includes(item.wordId);
-                      const isSelected = selectedLeftId === item.wordId;
-                      const isMismatch = mismatchPair?.[0] === item.wordId;
-                      return (
-                        <button
-                          key={item.wordId}
-                          type="button"
-                          disabled={isMatched || answeredCorrect !== null}
-                          className={`pair-match-btn ${isMatched ? 'is-matched' : ''} ${
-                            isSelected ? 'is-selected' : ''
-                          } ${isMismatch ? 'is-mismatch' : ''}`}
-                          onClick={() => setSelectedLeftId(item.wordId)}
-                        >
-                          <span className="word-chip-hanzi">{item.hanzi}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <div className="pair-match-col">
-                    {q.matchPairs.rightOrder.map((item) => {
-                      const isMatched = matchedIds.includes(item.wordId);
-                      const isMismatch = mismatchPair?.[1] === item.wordId;
-                      return (
-                        <button
-                          key={item.wordId}
-                          type="button"
-                          disabled={isMatched || selectedLeftId === null || answeredCorrect !== null}
-                          className={`pair-match-btn ${isMatched ? 'is-matched' : ''} ${
-                            isMismatch ? 'is-mismatch' : ''
-                          }`}
-                          onClick={() => {
-                            if (selectedLeftId !== null) {
-                              resolvePairAttempt(selectedLeftId, item.wordId);
-                            }
-                          }}
-                        >
-                          <span>{item.fr}</span>
-                        </button>
-                      );
-                    })}
+                <div>
+                  <p className="page-desc tabular-num" style={{ marginTop: 8 }}>
+                    Paires reliées : {matchedIds.length} sur {q.matchPairs.leftOrder.length}
+                    {pairMistakes > 0
+                      ? ` · ${pairMistakes} erreur${pairMistakes > 1 ? 's' : ''}`
+                      : ''}
+                  </p>
+                  <div className="pair-match-board">
+                    <div className="pair-match-col" role="group" aria-label="Mots chinois">
+                      {q.matchPairs.leftOrder.map((item) => {
+                        const isMatched = matchedIds.includes(item.wordId);
+                        const isSelected = selectedLeftId === item.wordId;
+                        const isMismatch = mismatchPair?.[0] === item.wordId;
+                        return (
+                          <button
+                            key={item.wordId}
+                            type="button"
+                            disabled={isMatched || answeredCorrect !== null}
+                            className={`pair-match-btn is-hanzi ${isMatched ? 'is-matched' : ''} ${
+                              isSelected ? 'is-selected' : ''
+                            } ${isMismatch ? 'is-mismatch' : ''}`}
+                            onClick={() => setSelectedLeftId(item.wordId)}
+                          >
+                            <span>{item.hanzi}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="pair-match-col" role="group" aria-label="Traductions françaises">
+                      {q.matchPairs.rightOrder.map((item) => {
+                        const isMatched = matchedIds.includes(item.wordId);
+                        const isMismatch = mismatchPair?.[1] === item.wordId;
+                        return (
+                          <button
+                            key={item.wordId}
+                            type="button"
+                            disabled={isMatched || selectedLeftId === null || answeredCorrect !== null}
+                            className={`pair-match-btn is-fr ${isMatched ? 'is-matched' : ''} ${
+                              isMismatch ? 'is-mismatch' : ''
+                            }`}
+                            onClick={() => {
+                              if (selectedLeftId !== null) {
+                                resolvePairAttempt(selectedLeftId, item.wordId);
+                              }
+                            }}
+                          >
+                            <span>{item.fr}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
               )}
