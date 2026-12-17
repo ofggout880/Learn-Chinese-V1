@@ -1,15 +1,22 @@
 export { JadeTilesGame, type JadeTilesGameProps } from './JadeTilesGame';
 export {
+  BASE_MATCH_POINTS,
+  HARD_MATCH_POINTS,
+  HARD_TILE_MAX_PROB,
+  HARD_TILE_MIN_PROB,
   HSK_RANGE_OPTIONS,
   TETRA_SCORE_NOTE_ID,
   buildJadeVocabPool,
   buildSyncedHighScores,
+  computeHardTileProbability,
+  computeMatchScore,
   computeNextPressureDropDelayMs,
   extractProfileTetraScores,
   loadJadeHighScores,
   pickAdaptiveVocab,
   recordJadeScore,
   recordTetraScoreInProfile,
+  rollIsHardTile,
 } from './jadeTilesData';
 export type {
   HskRangeKey,

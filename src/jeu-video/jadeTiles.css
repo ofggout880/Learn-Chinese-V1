@@ -445,6 +445,15 @@
   --jt-inner-frame: rgba(189, 83, 74, 0.32);
 }
 
+.jt-tile.is-hanzi.is-hard {
+  background: linear-gradient(180deg, #fff9ec 0%, #f9dba8 100%);
+  border-color: #e59a28;
+  border-bottom-color: #a85d0a;
+  box-shadow: inset 0 1px 0 rgba(255, 253, 249, 0.94), 0 4px 12px rgba(217, 119, 6, 0.28);
+  color: #431805;
+  --jt-inner-frame: rgba(180, 83, 9, 0.36);
+}
+
 .jt-tile.is-meaning {
   background: linear-gradient(180deg, #f2fbf5 0%, #d4eedf 100%);
   border-color: #84c19f;
@@ -602,6 +611,10 @@
   font-weight: 800;
   line-height: 1.15;
   letter-spacing: 0.02em;
+}
+
+.jt-tile.is-hanzi.is-hard .jt-tile-hanzi {
+  font-size: 1.45rem;
 }
 
 .jt-tile-pinyin {

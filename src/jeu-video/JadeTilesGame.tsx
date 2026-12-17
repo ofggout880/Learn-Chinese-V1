@@ -23,9 +23,11 @@ import {
   PRIMARY_HSK_SELECTOR_OPTIONS,
   buildJadeVocabPool,
   buildSyncedHighScores,
+  computeMatchScore,
   computeNextPressureDropDelayMs,
   pickAdaptiveVocab,
   recordJadeScore,
+  rollIsHardTile,
   shuffleArray,
 } from './jadeTilesData';
 import { jadeSfx } from './jadeTilesSfx';
@@ -145,7 +147,11 @@ function nextComboValue(current: number): number {
 }
 
 let tileSeq = 0;
-function makePairTiles(vocab: JadeTileVocabItem, cols: [number, number]): [JadeTile, JadeTile] {
+function makePairTiles(
+  vocab: JadeTileVocabItem,
+  cols: [number, number],
+  isHard = false
+): [JadeTile, JadeTile] {
   tileSeq += 1;
   const seq = tileSeq;
   const now = Date.now();
@@ -158,6 +164,7 @@ function makePairTiles(vocab: JadeTileVocabItem, cols: [number, number]): [JadeT
       col: cols[0],
       isNew: true,
       spawnedAtMs: now,
+      ...(isHard ? { isHard: true } : {}),
     },
     {
       uid: `jt-${seq}-m`,
@@ -296,7 +303,8 @@ export function JadeTilesGame({
     picked.forEach((v, idx) => {
       const c1 = slots[idx * 2];
       const c2 = slots[idx * 2 + 1];
-      const [t1, t2] = makePairTiles(v, [c1, c2]);
+      const isHard = rollIsHardTile(0, 'pressure');
+      const [t1, t2] = makePairTiles(v, [c1, c2], isHard);
       result.push(t1, t2);
     });
     return result;
@@ -346,6 +354,7 @@ export function JadeTilesGame({
       setPressureTimeMs(PRESSURE_INITIAL_MS);
       setTimerDelta(null);
       setElapsedSec(0);
+      elapsedSecRef.current = 0;
       setSummary(null);
       setInspectedWord(null);
       setSessionId((s) => s + 1);
@@ -451,6 +460,8 @@ export function JadeTilesGame({
       pendingHalvesRef.current = rest.map((p) => ({ ...p, dropsWaited: p.dropsWaited + 1 }));
       tileSeq += 1;
       dropSeqRef.current += 1;
+      const isHard =
+        item.missingKind === 'hanzi' && rollIsHardTile(elapsedSecRef.current, 'pressure');
       const newTile: JadeTile = {
         uid: `jt-${tileSeq}-${item.missingKind === 'hanzi' ? 'h' : 'm'}`,
         vocabId: item.vocab.id,
@@ -460,6 +471,7 @@ export function JadeTilesGame({
         isNew: true,
         spawnedAtMs: Date.now(),
         dropSeq: dropSeqRef.current,
+        ...(isHard ? { isHard: true } : {}),
       };
       setTiles((prev) => [...prev, newTile]);
       return;
@@ -501,6 +513,7 @@ export function JadeTilesGame({
 
     tileSeq += 1;
     dropSeqRef.current += 1;
+    const isHard = dropKind === 'hanzi' && rollIsHardTile(elapsedSecRef.current, 'pressure');
     const newTile: JadeTile = {
       uid: `jt-${tileSeq}-${dropKind === 'hanzi' ? 'h' : 'm'}`,
       vocabId: nextVocab.id,
@@ -510,6 +523,7 @@ export function JadeTilesGame({
       isNew: true,
       spawnedAtMs: Date.now(),
       dropSeq: dropSeqRef.current,
+      ...(isHard ? { isHard: true } : {}),
     };
     setTiles((prev) => [...prev, newTile]);
   }, [finishGame, getTensionMode, vocabPool]);
@@ -674,7 +688,8 @@ export function JadeTilesGame({
       // Paire valide ?
       if (first.vocabId === second.vocabId && first.kind !== second.kind) {
         const nextCombo = nextComboValue(combo);
-        const gained = 10 * nextCombo;
+        const isHardPair = Boolean(first.isHard || second.isHard);
+        const gained = computeMatchScore(nextCombo, isHardPair);
         const nextPairs = pairsMatched + 1;
 
         setCombo(nextCombo);
@@ -723,8 +738,8 @@ export function JadeTilesGame({
           (p) => p.vocab.id !== second.vocabId
         );
 
-        // Pressure mode : bonus de secondes selon le combo, pas de Waves
-        const bonusMs = getPressureComboBonusMs(nextCombo);
+        // Pressure mode : bonus de secondes selon le combo (+1,5 s si paire Hard), pas de Waves
+        const bonusMs = getPressureComboBonusMs(nextCombo) + (isHardPair ? 1500 : 0);
         setPressureTimeMs((prev) => Math.min(PRESSURE_MAX_MS, prev + bonusMs));
         flashTimerDelta(bonusMs);
 
@@ -758,7 +773,8 @@ export function JadeTilesGame({
           });
           const fresh: JadeTile[] = [];
           picked.forEach((v, idx) => {
-            const [t1, t2] = makePairTiles(v, [idx % 4, (idx + 2) % 4]);
+            const isHard = rollIsHardTile(elapsedSecRef.current, 'pressure');
+            const [t1, t2] = makePairTiles(v, [idx % 4, (idx + 2) % 4], isHard);
             fresh.push(t1, t2);
           });
           setTiles(fresh);
@@ -1046,6 +1062,7 @@ export function JadeTilesGame({
         className={[
           'jt-tile',
           tile.kind === 'hanzi' ? 'is-hanzi' : 'is-meaning',
+          tile.isHard ? 'is-hard' : '',
           isSelected ? 'is-selected' : '',
           isMismatch ? 'is-mismatch' : '',
           isHinted ? 'is-hinted' : '',
@@ -1064,7 +1081,7 @@ export function JadeTilesGame({
                 {getMahjongNumeral(tile.vocab.hskLevel)}
               </span>
               <span className="jt-tile-hanzi">{tile.vocab.hanzi}</span>
-              <span className="jt-tile-pinyin">{tile.vocab.pinyin}</span>
+              {!tile.isHard && <span className="jt-tile-pinyin">{tile.vocab.pinyin}</span>}
             </>
           ) : (
             <span className="jt-tile-meaning">{tile.vocab.meaning}</span>
@@ -1437,7 +1454,7 @@ export function JadeTilesGame({
         <div
           className={`jt-tile jt-drag-ghost ${
             dragState.tile.kind === 'hanzi' ? 'is-hanzi' : 'is-meaning'
-          }`}
+          }${dragState.tile.isHard ? ' is-hard' : ''}`}
           style={
             {
               width: dragState.width,
@@ -1453,7 +1470,9 @@ export function JadeTilesGame({
                 {getMahjongNumeral(dragState.tile.vocab.hskLevel)}
               </span>
               <span className="jt-tile-hanzi">{dragState.tile.vocab.hanzi}</span>
-              <span className="jt-tile-pinyin">{dragState.tile.vocab.pinyin}</span>
+              {!dragState.tile.isHard && (
+                <span className="jt-tile-pinyin">{dragState.tile.vocab.pinyin}</span>
+              )}
             </>
           ) : (
             <span className="jt-tile-meaning">{dragState.tile.vocab.meaning}</span>

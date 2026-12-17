@@ -469,3 +469,34 @@ export function recordTetraScoreInProfile(
     },
   };
 }
+
+export const HARD_TILE_MIN_PROB = 0.2;
+export const HARD_TILE_MAX_PROB = 0.3;
+export const BASE_MATCH_POINTS = 10;
+export const HARD_MATCH_POINTS = 15;
+
+/**
+ * Probabilité évolutive (20 % -> 30 %) qu'une tuile hanzi apparaisse sans pinyin :
+ * - En mode `pressure` : rampe linéaire de 20 % à 30 % sur 300 s (même horizon que le DDA).
+ * - En mode `calm` : rampe linéaire de 20 % à 30 % sur 120 s (CALM_DURATION_SEC).
+ */
+export function computeHardTileProbability(
+  elapsedSec: number,
+  mode: JadeGameMode = 'pressure'
+): number {
+  const rampDurationSec = mode === 'calm' ? 120 : 300;
+  const timeRatio = Math.min(1, Math.max(0, elapsedSec) / rampDurationSec);
+  return HARD_TILE_MIN_PROB + (HARD_TILE_MAX_PROB - HARD_TILE_MIN_PROB) * timeRatio;
+}
+
+export function rollIsHardTile(
+  elapsedSec: number,
+  mode: JadeGameMode = 'pressure',
+  rng: () => number = Math.random
+): boolean {
+  return rng() < computeHardTileProbability(elapsedSec, mode);
+}
+
+export function computeMatchScore(comboValue: number, isHardPair = false): number {
+  return (isHardPair ? HARD_MATCH_POINTS : BASE_MATCH_POINTS) * comboValue;
+}

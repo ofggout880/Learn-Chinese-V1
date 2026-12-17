@@ -52,6 +52,8 @@ export interface JadeTile {
   spawnedAtMs?: number;
   /** Numéro de séquence de chute (pour détecter les paires tombées d'affilée) */
   dropSeq?: number;
+  /** Tuile hanzi difficile : affiche uniquement le caractère chinois sans pinyin */
+  isHard?: boolean;
 }
 
 export interface JadeWordEncounter {
