@@ -3056,6 +3056,54 @@ button {
   gap: var(--space-2);
 }
 
+.lesson-unit-card-bottom {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.lesson-signal-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.lesson-signal-bar {
+  width: 5px;
+  border-radius: 2px;
+  border: 1.5px solid var(--color-status-green);
+  background-color: transparent;
+  transition: background-color var(--dur-micro) ease;
+}
+
+.lesson-signal-bar:nth-child(1) {
+  height: 6px;
+}
+
+.lesson-signal-bar:nth-child(2) {
+  height: 9px;
+}
+
+.lesson-signal-bar:nth-child(3) {
+  height: 12px;
+}
+
+.lesson-signal-bar:nth-child(4) {
+  height: 15px;
+}
+
+.lesson-signal-bar:nth-child(5) {
+  height: 18px;
+}
+
+.lesson-signal-bar.is-filled {
+  background-color: var(--color-status-green);
+}
+
 .lesson-topbar {
   display: flex;
   align-items: center;

@@ -369,6 +369,9 @@ export function LessonView({
             {HSK1_UNITS.map((u) => {
               const unitWords = HSK1_WORDS.filter((w) => w.unitId === u.id);
               const counts = countWordStatuses(unitWords, progress);
+              const ratio = unitWords.length > 0 ? counts[3] / unitWords.length : 0;
+              const filledBars =
+                counts[3] === 0 ? 0 : Math.min(5, Math.ceil(ratio * 5));
               const isRec = u.id === recommendedUnit.id;
               return (
                 <button
@@ -381,9 +384,23 @@ export function LessonView({
                     <strong>{u.title}</strong>
                     {isRec && <span className="status-badge status-2">Suggéré</span>}
                   </div>
-                  <span className="page-desc tabular-num">
-                    {counts[0]} à voir · {counts[3]} / {unitWords.length} connus
-                  </span>
+                  <div className="lesson-unit-card-bottom">
+                    <span className="page-desc tabular-num">
+                      {counts[0]} à voir · {counts[3]} / {unitWords.length} connus
+                    </span>
+                    <span
+                      className="lesson-signal-bars"
+                      role="img"
+                      aria-label={`${filledBars} sur 5 barres (${counts[3]} sur ${unitWords.length} mots connus)`}
+                    >
+                      {[1, 2, 3, 4, 5].map((bar) => (
+                        <span
+                          key={bar}
+                          className={`lesson-signal-bar ${bar <= filledBars ? 'is-filled' : ''}`}
+                        />
+                      ))}
+                    </span>
+                  </div>
                 </button>
               );
             })}

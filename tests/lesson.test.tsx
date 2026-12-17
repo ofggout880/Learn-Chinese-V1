@@ -1,7 +1,8 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../src/App';
-import { HSK_WORDS } from '../src/services/hskCatalog';
+import { HSK_UNITS, HSK_WORDS } from '../src/services/hskCatalog';
+import { LessonView } from '../src/views/LessonView';
 import {
   LESSON_EXERCISE_COUNT,
   RED_BACKLOG_VALVE_THRESHOLD,
@@ -128,6 +129,43 @@ describe('Mode Leçon HSK 1 & Refonte Dashboard', () => {
       fireEvent.click(screen.getByRole('button', { name: /Continuer/i }));
     }
     expect(screen.getByText(/Exercice 1 \/ 15/i)).toBeDefined();
+
+    unmount();
+  });
+
+  it('affiche 5 barres de progression croissantes sur chaque carte de thème HSK 1 (ex. 5/15 => 2 barres vertes)', () => {
+    const firstUnit = HSK_UNITS.find((u) => u.level === 1)!;
+    let progress = createEmptyProfileState('matthieu');
+    const unitWordIds = firstUnit.wordIds;
+    // Marque exactement 1/3 des mots (ex. 5 sur 15) comme connus -> 2 barres remplies sur 5
+    const oneThirdCount = Math.ceil(unitWordIds.length / 3);
+    for (let i = 0; i < oneThirdCount; i++) {
+      progress = setWordStatusManual(progress, unitWordIds[i], 3);
+    }
+
+    const { container, unmount } = render(
+      <LessonView
+        profileId="matthieu"
+        progress={progress}
+        onDiscoverWord={() => {}}
+        onSetWordStatus={() => {}}
+        onAnswerWord={() => ({ prevStatus: 0, nextStatus: 2 })}
+        onCompleteSession={() => {}}
+        onNavigateDashboard={() => {}}
+        onOpenDetail={() => {}}
+      />
+    );
+
+    const cards = Array.from(container.querySelectorAll('.lesson-unit-card'));
+    expect(cards.length).toBeGreaterThan(0);
+
+    const firstBars = cards[0].querySelectorAll('.lesson-signal-bar');
+    const firstFilled = cards[0].querySelectorAll('.lesson-signal-bar.is-filled');
+    expect(firstBars).toHaveLength(5);
+    expect(firstFilled).toHaveLength(2);
+
+    const secondFilled = cards[1].querySelectorAll('.lesson-signal-bar.is-filled');
+    expect(secondFilled).toHaveLength(0);
 
     unmount();
   });
