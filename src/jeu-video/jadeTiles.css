@@ -607,14 +607,17 @@
 }
 
 .jt-tile-hanzi {
-  font-size: 1.28rem;
+  font-size: clamp(0.85rem, 3.4vw, 1.24rem);
   font-weight: 800;
   line-height: 1.15;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  max-width: 100%;
 }
 
 .jt-tile.is-hanzi.is-hard .jt-tile-hanzi {
-  font-size: 1.45rem;
+  font-size: clamp(0.88rem, 3.5vw, 1.35rem);
+  letter-spacing: 0;
 }
 
 .jt-tile-pinyin {
