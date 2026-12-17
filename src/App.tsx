@@ -40,6 +40,7 @@ import type {
 } from './types/learning';
 import { DashboardView } from './views/DashboardView';
 import { ExercisesView } from './views/ExercisesView';
+import { LessonView } from './views/LessonView';
 import { MapView } from './views/MapView';
 import { ParcoursView } from './views/ParcoursView';
 import { JadeTilesGame, recordTetraScoreInProfile } from './jeu-video';
@@ -50,7 +51,13 @@ function isJeuVideoHash(): boolean {
 
 function parseTabFromHash(): AppTab {
   const hash = window.location.hash.replace(/^#\/?/, '').toLowerCase();
-  if (hash === 'parcours' || hash === 'exercices' || hash === 'map' || hash === 'dashboard') {
+  if (
+    hash === 'lecon' ||
+    hash === 'parcours' ||
+    hash === 'exercices' ||
+    hash === 'map' ||
+    hash === 'dashboard'
+  ) {
     return hash;
   }
   return 'dashboard';
@@ -79,9 +86,10 @@ export function App() {
   const [notesDrawerOpen, setNotesDrawerOpen] = useState(false);
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [quizFocusActive, setQuizFocusActive] = useState(false);
+  const [pendingLessonAutoStart, setPendingLessonAutoStart] = useState(false);
 
   useEffect(() => {
-    if (activeTab !== 'exercices') {
+    if (activeTab !== 'exercices' && activeTab !== 'lecon') {
       setQuizFocusActive(false);
     }
   }, [activeTab]);
@@ -285,7 +293,11 @@ export function App() {
   }
 
   return (
-    <div className={`app-shell ${quizFocusActive && activeTab === 'exercices' ? 'is-quiz-focus' : ''}`}>
+    <div
+      className={`app-shell ${
+        quizFocusActive && (activeTab === 'exercices' || activeTab === 'lecon') ? 'is-quiz-focus' : ''
+      }`}
+    >
       <AppHeader
         activeTab={activeTab}
         onTabChange={handleTabChange}
@@ -307,6 +319,42 @@ export function App() {
             onOpenTetraHsk={() => {
               window.location.hash = '#/jeu-video';
             }}
+            onStartLesson={() => {
+              setPendingLessonAutoStart(true);
+              handleTabChange('lecon');
+            }}
+          />
+        )}
+
+        {activeTab === 'lecon' && (
+          <LessonView
+            profileId={activeProfile}
+            progress={currentProgress}
+            autoStart={pendingLessonAutoStart}
+            onConsumeAutoStart={() => setPendingLessonAutoStart(false)}
+            onSessionActiveChange={setQuizFocusActive}
+            onDiscoverWord={(wordId) =>
+              updateCurrentProfile((prev) => markWordDiscovered(prev, wordId))
+            }
+            onSetWordStatus={(wordId, status) =>
+              updateCurrentProfile((prev) => setWordStatusManual(prev, wordId, status))
+            }
+            onAnswerWord={(wordId, isCorrect, kind, capAtLearning) => {
+              let shift = { prevStatus: 0 as MasteryStatus, nextStatus: 0 as MasteryStatus };
+              updateCurrentProfile((prev) => {
+                const res = recordExerciseAnswer(prev, wordId, isCorrect, Date.now(), kind, {
+                  capAtLearning,
+                });
+                shift = { prevStatus: res.prevStatus, nextStatus: res.nextStatus };
+                return res.nextState;
+              });
+              return shift;
+            }}
+            onCompleteSession={() =>
+              updateCurrentProfile((prev) => incrementCompletedSessions(prev))
+            }
+            onNavigateDashboard={() => handleTabChange('dashboard')}
+            onOpenDetail={setDetailTarget}
           />
         )}
 

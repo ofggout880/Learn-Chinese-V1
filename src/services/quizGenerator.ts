@@ -41,7 +41,8 @@ export type QuestionKind =
   | 'char-build'
   | 'tone-pick'
   | 'true-false'
-  | 'dialogue';
+  | 'dialogue'
+  | 'usage-context';
 
 export type SelectableExerciseId =
   | 'audio-to-pinyin'
@@ -56,7 +57,8 @@ export type SelectableExerciseId =
   | 'char-build'
   | 'tone-pick'
   | 'true-false'
-  | 'dialogue';
+  | 'dialogue'
+  | 'usage-context';
 
 export interface SelectableExerciseMeta {
   id: SelectableExerciseId;
@@ -448,7 +450,7 @@ function shuffle<T>(arr: T[]): T[] {
   return copy;
 }
 
-function pickDistractors(
+export function pickDistractors(
   target: HskWord,
   pool: HskWord[],
   allWords: HskWord[],
@@ -965,7 +967,7 @@ function buildPinyinOptions(
   ]);
 }
 
-function buildQuestionByKind(
+export function buildQuestionByKind(
   kind: QuestionKind,
   uid: string,
   word: HskWord,

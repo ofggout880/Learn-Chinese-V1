@@ -1,0 +1,134 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { App } from '../src/App';
+import { HSK_WORDS } from '../src/services/hskCatalog';
+import {
+  LESSON_EXERCISE_COUNT,
+  RED_BACKLOG_VALVE_THRESHOLD,
+  generateHsk1Lesson,
+  selectLessonWords,
+} from '../src/services/lessonGenerator';
+import {
+  createEmptyProfileState,
+  getWordStatus,
+  recordExerciseAnswer,
+  setWordStatusManual,
+} from '../src/services/progressionEngine';
+
+const HSK1_WORDS = HSK_WORDS.filter((w) => w.level === 1);
+
+describe('Mode Leçon HSK 1 & Refonte Dashboard', () => {
+  afterEach(() => {
+    window.location.hash = '#/dashboard';
+  });
+
+  it('sélectionne en priorité les mots À voir (status 0) puis bascule en cascade sur 1 -> 2 -> 3', () => {
+    // 1. Profil vierge : 4 mots À voir
+    const empty = createEmptyProfileState('matthieu');
+    const s0 = selectLessonWords({ progress: empty, profileId: 'matthieu' });
+    expect(s0.targetWords).toHaveLength(4);
+    expect(s0.targetWords.every((w) => getWordStatus(empty, w.id) === 0)).toBe(true);
+    expect(s0.redValveActive).toBe(false);
+
+    // 2. Quelques mots déjà vus (< 12 rouges) : 3 À voir + 2 rappels
+    let partial = createEmptyProfileState('matthieu');
+    for (let i = 0; i < 4; i++) {
+      partial = setWordStatusManual(partial, HSK1_WORDS[i].id, 2);
+    }
+    const s1 = selectLessonWords({ progress: partial, profileId: 'matthieu' });
+    expect(s1.targetWords).toHaveLength(3);
+    expect(s1.reviewWords).toHaveLength(2);
+    expect(s1.targetWords.every((w) => getWordStatus(partial, w.id) === 0)).toBe(true);
+
+    // 3. Soupape mots Rouges (> 12 mots status 1) : bascule à 2 À voir + 3 Rouges
+    let manyRed = createEmptyProfileState('matthieu');
+    for (let i = 0; i < RED_BACKLOG_VALVE_THRESHOLD + 2; i++) {
+      manyRed = setWordStatusManual(manyRed, HSK1_WORDS[i].id, 1);
+    }
+    const sValve = selectLessonWords({ progress: manyRed, profileId: 'matthieu' });
+    expect(sValve.redValveActive).toBe(true);
+    expect(sValve.targetWords).toHaveLength(2);
+    expect(sValve.reviewWords).toHaveLength(3);
+    expect(sValve.reviewWords.every((w) => getWordStatus(manyRed, w.id) === 1)).toBe(true);
+
+    // 4. Plus aucun mot À voir : bascule sur Découverts (1), puis En cours (2), puis Connus (3)
+    let allSeen = createEmptyProfileState('matthieu');
+    for (const w of HSK1_WORDS) {
+      allSeen = setWordStatusManual(allSeen, w.id, 3);
+    }
+    allSeen = setWordStatusManual(allSeen, HSK1_WORDS[0].id, 1);
+    allSeen = setWordStatusManual(allSeen, HSK1_WORDS[1].id, 2);
+    const sCascade = selectLessonWords({ progress: allSeen, profileId: 'matthieu' });
+    expect(sCascade.allLessonWords.length).toBe(5);
+    expect(sCascade.allLessonWords.some((w) => w.id === HSK1_WORDS[0].id)).toBe(true);
+    expect(sCascade.allLessonWords.some((w) => w.id === HSK1_WORDS[1].id)).toBe(true);
+  });
+
+  it('génère exactement 15 exercices HSK 1 avec sevrage progressif du Pinyin en 3 phases', () => {
+    const empty = createEmptyProfileState('matthieu');
+    const lesson = generateHsk1Lesson({ progress: empty, profileId: 'matthieu' });
+
+    const teachSteps = lesson.steps.filter((s) => s.type === 'teach');
+    const exSteps = lesson.steps.filter((s) => s.type === 'exercise');
+
+    expect(teachSteps.length).toBeGreaterThanOrEqual(2);
+    expect(exSteps).toHaveLength(LESSON_EXERCISE_COUNT);
+
+    for (const step of exSteps) {
+      expect(step.question.word.level).toBe(1);
+      if (step.exerciseIndex <= 5) {
+        expect(step.phase).toBe(1);
+        expect(step.pinyinPolicy).toBe('visible');
+      } else if (step.exerciseIndex <= 10) {
+        expect(step.phase).toBe(2);
+        expect(step.pinyinPolicy).toBe('hint');
+      } else {
+        expect(step.phase).toBe(3);
+        expect(step.pinyinPolicy).toBe('hidden');
+        expect(step.question.hintPinyin).toBeUndefined();
+      }
+    }
+  });
+
+  it('plafonne un mot neuf (status 0) à En cours (2, J+1) avec capAtLearning: true', () => {
+    let state = createEmptyProfileState('matthieu');
+    const wordId = HSK1_WORDS[0].id;
+    const kinds = ['hanzi-to-fr', 'audio-to-hanzi', 'fr-to-hanzi', 'sentence-cloze', 'usage-context'];
+
+    for (const k of kinds) {
+      const res = recordExerciseAnswer(state, wordId, true, Date.now(), k, {
+        capAtLearning: true,
+      });
+      state = res.nextState;
+    }
+
+    expect(state.words[String(wordId)].status).toBe(2);
+    expect(state.words[String(wordId)].intervalDays).toBeLessThanOrEqual(1);
+
+    // Sans capAtLearning, un mot déjà En cours (2) passe bien Vert (3)
+    const promoted = recordExerciseAnswer(state, wordId, true, Date.now(), 'hanzi-to-fr');
+    expect(promoted.nextStatus).toBe(3);
+  });
+
+  it('lance immédiatement une leçon HSK 1 depuis le bouton Faire une leçon du Dashboard', () => {
+    window.location.hash = '#/dashboard';
+    const { unmount } = render(<App />);
+
+    expect(screen.queryByText(/Tableau de bord de/i)).toBeNull();
+    const startBtn = screen.getByRole('button', { name: /Faire une leçon/i });
+    fireEvent.click(startBtn);
+
+    expect(window.location.hash).toBe('#/lecon');
+    expect(screen.getByText(/Fiche Découverte/i)).toBeDefined();
+    expect(screen.getByText(/Où et comment l’utiliser/i)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: /Continuer/i }));
+    // Après la/les fiches découverte initiales, on arrive sur l'Exercice 1 / 15
+    if (screen.queryByText(/Fiche Découverte/i)) {
+      fireEvent.click(screen.getByRole('button', { name: /Continuer/i }));
+    }
+    expect(screen.getByText(/Exercice 1 \/ 15/i)).toBeDefined();
+
+    unmount();
+  });
+});

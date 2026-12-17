@@ -36,6 +36,7 @@ export const SKILL_BY_KIND: Record<QuestionKind, SkillAxis> = {
   'sentence-cloze': 'ctx',
   'sentence-order': 'ctx',
   dialogue: 'ctx',
+  'usage-context': 'ctx',
 };
 
 export const KNOWN_QUESTION_KINDS: QuestionKind[] = Object.keys(SKILL_BY_KIND) as QuestionKind[];

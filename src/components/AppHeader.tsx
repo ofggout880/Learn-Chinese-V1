@@ -1,4 +1,4 @@
-import { BookOpen, Compass, Grid3X3, LayoutDashboard, Menu, Target, User } from 'lucide-react';
+import { BookOpen, Compass, GraduationCap, Grid3X3, LayoutDashboard, Menu, Target, User } from 'lucide-react';
 import type { SyncStateStatus } from '../services/syncService';
 import type { AppTab, ProfileId } from '../types/learning';
 
@@ -14,6 +14,7 @@ interface AppHeaderProps {
 
 const NAV_ITEMS: Array<{ id: AppTab; label: string; mobileLabel: string; icon: typeof LayoutDashboard }> = [
   { id: 'dashboard', label: 'Dashboard', mobileLabel: 'Dashboard', icon: LayoutDashboard },
+  { id: 'lecon', label: 'Leçon', mobileLabel: 'Leçon', icon: GraduationCap },
   { id: 'parcours', label: 'Parcours & Fiches', mobileLabel: 'Parcours', icon: BookOpen },
   { id: 'exercices', label: 'Exercices', mobileLabel: 'Exercices', icon: Target },
   { id: 'map', label: 'Map HSK', mobileLabel: 'Map', icon: Grid3X3 },

@@ -79,7 +79,7 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
     const mobileLabels = Array.from(container.querySelectorAll('.mobile-nav-label')).map(
       (el) => el.textContent
     );
-    expect(mobileLabels).toEqual(['Dashboard', 'Parcours', 'Exercices', 'Map']);
+    expect(mobileLabels).toEqual(['Dashboard', 'Leçon', 'Parcours', 'Exercices', 'Map']);
   });
 
   it('regroupe dictionnaire éclair, fiches, erreurs, thème nuit et sync dans QuickMenuDrawer', () => {
@@ -258,14 +258,20 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
       })
     );
 
-    // 1. Les 3 boutons d'action sont présents sur la même barre sans desktop-only, sans doublon "Réviser mes mots dus"
-    const ctaBtns = Array.from(container.querySelectorAll('.dashboard-cta-row .btn'));
-    expect(ctaBtns).toHaveLength(3);
+    // 1. Plus de titre "Tableau de bord de", bouton héros "Faire une leçon" + grille 2x2 de 4 actions
+    expect(screen.queryByText(/Tableau de bord de/i)).toBeNull();
+    const heroLessonBtn = container.querySelector('.dashboard-lesson-hero-btn');
+    expect(heroLessonBtn).not.toBeNull();
+    expect(heroLessonBtn?.textContent).toContain('Faire une leçon');
+
+    const ctaBtns = Array.from(container.querySelectorAll('.dashboard-quad-grid .btn'));
+    expect(ctaBtns).toHaveLength(4);
     expect(ctaBtns.some((b) => b.classList.contains('desktop-only'))).toBe(false);
     expect(ctaBtns.map((b) => b.textContent)).toEqual([
       expect.stringContaining('Continuer le parcours'),
-      expect.stringContaining('À réviser'),
       expect.stringContaining('Erreurs passées'),
+      expect.stringContaining('Tetra HSK'),
+      expect.stringContaining('À réviser'),
     ]);
     expect(screen.queryByText(/Réviser mes mots dus/i)).toBeNull();
 
@@ -307,8 +313,8 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
     expect(bottomSection.querySelector('[aria-label="Filtrer par statut mobile"]')).not.toBeNull();
   });
 
-  it('priorise dynamiquement la Carte Héros du Dashboard et active le Mode Focus Quiz + Swipe Flashcards', () => {
-    // 1. Sans mot dû : Continuer le parcours est is-hero-cta
+  it('affiche le bouton héros Faire une leçon et la grille 2x2 réactive sur le Dashboard', () => {
+    // 1. Sans mot dû : Faire une leçon est is-hero-cta et À réviser est désactivé
     const emptyRender = render(
       createElement(DashboardView, {
         profileId: 'matthieu',
@@ -318,11 +324,12 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
         onOpenDetail: vi.fn(),
       })
     );
-    const continueBtn = screen.getByRole('button', { name: /Continuer le parcours/i });
-    expect(continueBtn.classList.contains('is-hero-cta')).toBe(true);
+    const lessonBtn = screen.getByRole('button', { name: /Faire une leçon/i });
+    expect(lessonBtn.classList.contains('is-hero-cta')).toBe(true);
+    expect((screen.getByRole('button', { name: /À réviser \(0\)/i }) as HTMLButtonElement).disabled).toBe(true);
     emptyRender.unmount();
 
-    // 2. Avec un mot dû : À réviser devient is-hero-cta
+    // 2. Avec un mot dû : À réviser devient actif dans la grille 2x2
     const dueState = createEmptyProfileState('matthieu');
     dueState.words['1'] = {
       status: 2,
@@ -341,8 +348,8 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
         onOpenDetail: vi.fn(),
       })
     );
-    const dueBtn = screen.getByRole('button', { name: /À réviser \(1\)/i });
-    expect(dueBtn.classList.contains('is-hero-cta')).toBe(true);
+    const dueBtn = screen.getByRole('button', { name: /À réviser \(1\)/i }) as HTMLButtonElement;
+    expect(dueBtn.disabled).toBe(false);
     dueRender.unmount();
 
     // 3. ParcoursView : carte Reprendre + swipe gauche/droite sur flashcard

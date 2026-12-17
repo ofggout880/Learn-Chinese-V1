@@ -6,12 +6,14 @@ import {
   ChevronUp,
   Clock,
   Gamepad2,
+  GraduationCap,
   Grid3X3,
   Play,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { DetailTarget } from '../components/WordDetailModal';
 import { CATEGORIES, HSK_WORDS, getResumeUnitInfo } from '../services/hskCatalog';
+import { pickRecommendedHsk1Unit } from '../services/lessonGenerator';
 import {
   computeSkillCoverage,
   countWordStatuses,
@@ -30,6 +32,7 @@ interface DashboardViewProps {
   onLaunchQuiz: (source: QuizSource, format?: QuizFormatFilter) => void;
   onOpenDetail: (target: DetailTarget) => void;
   onOpenTetraHsk?: () => void;
+  onStartLesson?: () => void;
 }
 
 const STATUS_LABELS: Record<MasteryStatus, string> = {
@@ -46,6 +49,7 @@ export function DashboardView({
   onLaunchQuiz,
   onOpenDetail,
   onOpenTetraHsk,
+  onStartLesson,
 }: DashboardViewProps) {
   const [wordFilter, setWordFilter] = useState<'learned' | 'learning' | 'discovered'>('learned');
   const [search, setSearch] = useState('');
@@ -57,6 +61,10 @@ export function DashboardView({
   const errorIds = useMemo(() => getActiveErrorWordIds(progress), [progress]);
   const dueIds = useMemo(() => getDueReviewWordIds(progress), [progress]);
   const resumeUnit = useMemo(() => getResumeUnitInfo(progress, profileId), [progress, profileId]);
+  const recommendedHsk1Unit = useMemo(
+    () => pickRecommendedHsk1Unit(progress, profileId),
+    [progress, profileId]
+  );
 
   const levelStats = useMemo(() => {
     return ([1, 2, 3] as HskLevel[]).map((lvl) => {
@@ -94,7 +102,6 @@ export function DashboardView({
     }).slice(0, 48);
   }, [progress, wordFilter, search]);
 
-  const profileName = profileId === 'matthieu' ? 'Matthieu' : 'Agathe';
   const hsk1Mastered = levelStats[0].known;
   const hsk2CumulMastered = levelStats[0].known + levelStats[1].known;
   const hsk3CumulMastered = globalCounts[3];
@@ -102,7 +109,6 @@ export function DashboardView({
     progress.totalAnswers > 0
       ? Math.round((progress.totalCorrect / progress.totalAnswers) * 100)
       : 0;
-  const hasDue = dueIds.length > 0;
   const globalPct = Math.round((globalCounts[3] / 1000) * 100);
   const ringRadius = 22;
   const ringCircumference = 2 * Math.PI * ringRadius;
@@ -110,60 +116,73 @@ export function DashboardView({
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">Tableau de bord de {profileName}</h1>
-          <p className="page-desc desktop-only">
-            Suivi personnel HSK 3.0 (1 000 mots officiels répartis sur les niveaux 1, 2 et 3).
-          </p>
-        </div>
-        <div className="dashboard-head-actions">
-          <div className="toolbar-row dashboard-cta-row">
-            <button
-              type="button"
-              className={`btn ${!hasDue ? 'btn-primary is-hero-cta' : 'is-secondary-cta'}`}
-              onClick={() => onNavigateTab('parcours')}
-            >
-              <BookOpen size={16} />
-              <span>
-                Continuer le parcours{resumeUnit ? ` · ${resumeUnit.code}` : ''}
-              </span>
-            </button>
-            <button
-              type="button"
-              className={`btn ${hasDue ? 'btn-primary is-hero-cta' : 'is-secondary-cta'}`}
-              disabled={dueIds.length === 0}
-              onClick={() => onLaunchQuiz({ type: 'due' }, 'mix')}
-            >
-              <Clock size={16} />
-              <span>À réviser ({dueIds.length})</span>
-            </button>
-            <button
-              type="button"
-              className="btn is-secondary-cta"
-              disabled={errorIds.length === 0}
-              onClick={() => onLaunchQuiz({ type: 'errors' }, 'mix')}
-            >
-              <AlertTriangle size={16} />
-              <span>Erreurs passées ({errorIds.length})</span>
-            </button>
-          </div>
-          <div className="dashboard-arcade-row">
-            <button
-              type="button"
-              className="btn btn-sm dashboard-arcade-btn"
-              onClick={() => {
-                if (onOpenTetraHsk) {
-                  onOpenTetraHsk();
-                } else {
-                  window.location.hash = '#/jeu-video';
-                }
-              }}
-            >
-              <Gamepad2 size={15} />
-              <span>Tetra HSK</span>
-            </button>
-          </div>
+      <div className="dashboard-top-actions">
+        <button
+          type="button"
+          className="btn btn-primary is-hero-cta dashboard-lesson-hero-btn"
+          onClick={() => {
+            if (onStartLesson) {
+              onStartLesson();
+            } else {
+              onNavigateTab('lecon');
+            }
+          }}
+        >
+          <GraduationCap size={20} />
+          <span className="dashboard-lesson-hero-copy">
+            <strong>Faire une leçon</strong>
+            <span className="dashboard-lesson-hero-sub">
+              HSK 1 · {recommendedHsk1Unit.title} · 15 exercices
+            </span>
+          </span>
+        </button>
+
+        <div className="dashboard-quad-grid" role="group" aria-label="Actions rapides">
+          <button
+            type="button"
+            className="btn is-secondary-cta dashboard-quad-btn"
+            onClick={() => onNavigateTab('parcours')}
+          >
+            <BookOpen size={16} />
+            <span>
+              Continuer le parcours{resumeUnit ? ` · ${resumeUnit.code}` : ''}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="btn is-secondary-cta dashboard-quad-btn"
+            disabled={errorIds.length === 0}
+            onClick={() => onLaunchQuiz({ type: 'errors' }, 'mix')}
+          >
+            <AlertTriangle size={16} />
+            <span>Erreurs passées ({errorIds.length})</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn is-secondary-cta dashboard-quad-btn"
+            onClick={() => {
+              if (onOpenTetraHsk) {
+                onOpenTetraHsk();
+              } else {
+                window.location.hash = '#/jeu-video';
+              }
+            }}
+          >
+            <Gamepad2 size={16} />
+            <span>Tetra HSK</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn is-secondary-cta dashboard-quad-btn"
+            disabled={dueIds.length === 0}
+            onClick={() => onLaunchQuiz({ type: 'due' }, 'mix')}
+          >
+            <Clock size={16} />
+            <span>À réviser ({dueIds.length})</span>
+          </button>
         </div>
       </div>
 

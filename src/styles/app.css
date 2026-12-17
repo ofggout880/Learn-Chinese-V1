@@ -286,8 +286,8 @@ button {
 
   .mobile-bottom-nav {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 4px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2px;
     position: fixed;
     bottom: 0;
     left: 0;
@@ -2942,4 +2942,164 @@ button {
     font-size: 0.72rem;
     padding: 4px 8px;
   }
+}
+
+/* ==========================================================================
+   Dashboard Hero + Grille 2x2 & Mode Leçon HSK 1
+   ========================================================================== */
+
+.dashboard-top-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-5);
+}
+
+.dashboard-lesson-hero-btn {
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  text-align: left;
+  min-height: 64px;
+}
+
+.dashboard-lesson-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dashboard-lesson-hero-copy strong {
+  font-size: var(--text-lg);
+  line-height: 1.2;
+}
+
+.dashboard-lesson-hero-sub {
+  font-size: var(--text-xs);
+  opacity: 0.9;
+  font-weight: 500;
+}
+
+.dashboard-quad-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.dashboard-quad-btn {
+  justify-content: flex-start;
+  min-height: 52px;
+  padding: var(--space-3) var(--space-4);
+  text-align: left;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.lesson-shell {
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.lesson-hero-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.lesson-stats-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+.lesson-unit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.lesson-unit-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-paper-surface);
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-micro) ease, transform var(--dur-micro) ease;
+}
+
+.lesson-unit-card:hover {
+  border-color: var(--color-accent);
+  transform: translateY(-1px);
+}
+
+.lesson-unit-card.is-recommended {
+  border-color: var(--color-status-orange-border);
+  background-color: var(--color-status-orange-bg);
+}
+
+.lesson-unit-card-top {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.lesson-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.lesson-usage-box {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background-color: var(--color-paper-subtle);
+  border: 1px solid var(--color-border);
+}
+
+.lesson-related-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.lesson-summary-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.lesson-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-paper-surface);
+}
+
+.lesson-summary-word {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }

@@ -246,7 +246,8 @@ export function recordExerciseAnswer(
   wordId: number,
   isCorrect: boolean,
   now = Date.now(),
-  kind?: string
+  kind?: string,
+  options?: { capAtLearning?: boolean }
 ): { nextState: ProfileProgressState; prevStatus: MasteryStatus; nextStatus: MasteryStatus } {
   const key = String(wordId);
   const prev = getWordProgress(state, wordId);
@@ -309,7 +310,15 @@ export function recordExerciseAnswer(
         ? now
         : prev.resolvedErrorAt;
 
-    const intervalMs = computeNextReviewIntervalMs(nextStreak, nextEase);
+    if (options?.capAtLearning && prevStatus !== 3 && nextStatus === 3) {
+      nextStatus = 2;
+    }
+
+    const rawIntervalMs = computeNextReviewIntervalMs(nextStreak, nextEase);
+    const intervalMs =
+      options?.capAtLearning && prevStatus !== 3
+        ? Math.min(rawIntervalMs, 24 * 3600 * 1000)
+        : rawIntervalMs;
     const intervalDays = Math.round((intervalMs / (86400 * 1000)) * 100) / 100;
 
     nextWord = {

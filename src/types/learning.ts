@@ -8,7 +8,7 @@ export type MasteryStatus = 0 | 1 | 2 | 3;
 
 export type ProfileId = 'matthieu' | 'agathe';
 
-export type AppTab = 'dashboard' | 'parcours' | 'exercices' | 'map';
+export type AppTab = 'dashboard' | 'lecon' | 'parcours' | 'exercices' | 'map';
 
 export interface HskWord {
   id: number;

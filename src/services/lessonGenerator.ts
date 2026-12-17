@@ -1,0 +1,566 @@
+import type {
+  HskChar,
+  HskDialogue,
+  HskSentence,
+  HskUnit,
+  HskWord,
+  ProfileId,
+  ProfileProgressState,
+} from '../types/learning';
+import {
+  HSK_SENTENCES,
+  HSK_UNITS,
+  HSK_WORDS,
+  categoriesById,
+  dialoguesByWordId,
+  getRelatedWordsForChar,
+  getSentenceForWord,
+  getWordChars,
+  loadLastUnitId,
+  sentencesByWordId,
+  unitsById,
+} from './hskCatalog';
+import {
+  getActiveErrorWordIds,
+  getWordProgress,
+  getWordStatus,
+  isWordDueForReview,
+} from './progressionEngine';
+import {
+  buildQuestionByKind,
+  pickDistractors,
+  type QuestionKind,
+  type QuizQuestion,
+} from './quizGenerator';
+
+export const RED_BACKLOG_VALVE_THRESHOLD = 12;
+export const LESSON_EXERCISE_COUNT = 15;
+
+export type PinyinPolicy = 'visible' | 'hint' | 'hidden';
+export type LessonPhase = 1 | 2 | 3;
+
+export interface LessonWordSelection {
+  unit: HskUnit;
+  targetWords: HskWord[];
+  reviewWords: HskWord[];
+  allLessonWords: HskWord[];
+  startedUnseenIds: Set<number>;
+  redValveActive: boolean;
+  totalHsk1Red: number;
+}
+
+export interface LessonTeachStep {
+  type: 'teach';
+  uid: string;
+  word: HskWord;
+  chars: HskChar[];
+  relatedWords: HskWord[];
+  sentence: HskSentence | null;
+  usageTip: string;
+}
+
+export interface LessonExerciseStep {
+  type: 'exercise';
+  uid: string;
+  exerciseIndex: number; // 1..15
+  totalExercises: number; // 15
+  phase: LessonPhase;
+  pinyinPolicy: PinyinPolicy;
+  question: QuizQuestion;
+}
+
+export type LessonStep = LessonTeachStep | LessonExerciseStep;
+
+export interface GeneratedLesson {
+  selection: LessonWordSelection;
+  startedUnseenIds: Set<number>;
+  steps: LessonStep[];
+}
+
+const HSK1_WORDS: HskWord[] = HSK_WORDS.filter((w) => w.level === 1);
+const HSK1_UNITS: HskUnit[] = HSK_UNITS.filter((u) => u.level === 1);
+const HSK1_SENTENCES: HskSentence[] = HSK_SENTENCES.filter((s) => s.level === 1);
+
+function getHsk1OrderedWords(unit: HskUnit): HskWord[] {
+  const unitSet = new Set(unit.wordIds);
+  const inUnit = HSK1_WORDS.filter((w) => unitSet.has(w.id));
+  const rest = HSK1_WORDS.filter((w) => !unitSet.has(w.id));
+  return [...inUnit, ...rest];
+}
+
+export function pickRecommendedHsk1Unit(
+  progress: ProfileProgressState,
+  profileId?: ProfileId
+): HskUnit {
+  if (profileId) {
+    const lastId = loadLastUnitId(profileId);
+    if (lastId) {
+      const lastUnit = unitsById.get(lastId);
+      if (lastUnit && lastUnit.level === 1) {
+        const hasUnseen = lastUnit.wordIds.some((id) => getWordStatus(progress, id) === 0);
+        if (hasUnseen) return lastUnit;
+      }
+    }
+  }
+
+  for (const u of HSK1_UNITS) {
+    if (u.wordIds.some((id) => getWordStatus(progress, id) === 0)) {
+      return u;
+    }
+  }
+  for (const u of HSK1_UNITS) {
+    if (u.wordIds.some((id) => getWordStatus(progress, id) === 1)) {
+      return u;
+    }
+  }
+  for (const u of HSK1_UNITS) {
+    if (u.wordIds.some((id) => getWordStatus(progress, id) === 2)) {
+      return u;
+    }
+  }
+  return HSK1_UNITS[0];
+}
+
+export function selectLessonWords(params: {
+  progress: ProfileProgressState;
+  unitId?: string;
+  profileId?: ProfileId;
+  now?: number;
+}): LessonWordSelection {
+  const { progress, unitId, profileId, now = Date.now() } = params;
+  const requested = unitId ? unitsById.get(unitId) : undefined;
+  const unit =
+    requested && requested.level === 1
+      ? requested
+      : pickRecommendedHsk1Unit(progress, profileId);
+
+  const ordered = getHsk1OrderedWords(unit);
+  const errorSet = new Set(getActiveErrorWordIds(progress));
+
+  const unseen = ordered.filter((w) => getWordStatus(progress, w.id) === 0);
+  const redWords = ordered
+    .filter((w) => getWordStatus(progress, w.id) === 1)
+    .sort((a, b) => {
+      const errDiff = Number(errorSet.has(b.id)) - Number(errorSet.has(a.id));
+      if (errDiff !== 0) return errDiff;
+      const ca = getWordProgress(progress, a.id).confidenceScore ?? 0;
+      const cb = getWordProgress(progress, b.id).confidenceScore ?? 0;
+      return ca - cb;
+    });
+  const orangeWords = ordered
+    .filter((w) => getWordStatus(progress, w.id) === 2)
+    .sort((a, b) => {
+      const dueDiff =
+        Number(isWordDueForReview(progress, b.id, now)) -
+        Number(isWordDueForReview(progress, a.id, now));
+      if (dueDiff !== 0) return dueDiff;
+      return getWordProgress(progress, a.id).streak - getWordProgress(progress, b.id).streak;
+    });
+  const greenWords = ordered
+    .filter((w) => getWordStatus(progress, w.id) === 3)
+    .sort((a, b) => {
+      const na = getWordProgress(progress, a.id).nextReviewAt || 0;
+      const nb = getWordProgress(progress, b.id).nextReviewAt || 0;
+      if (na !== nb) return na - nb;
+      const ca = getWordProgress(progress, a.id).confidenceScore ?? 100;
+      const cb = getWordProgress(progress, b.id).confidenceScore ?? 100;
+      return ca - cb;
+    });
+
+  const totalHsk1Red = redWords.length;
+  const redValveActive = totalHsk1Red > RED_BACKLOG_VALVE_THRESHOLD;
+  const hasAnySeen = redWords.length + orangeWords.length + greenWords.length > 0;
+
+  let primaryQuota = 3;
+  let reviewQuota = 2;
+  if (!hasAnySeen) {
+    primaryQuota = 4;
+    reviewQuota = 0;
+  } else if (redValveActive) {
+    primaryQuota = 2;
+    reviewQuota = 3;
+  }
+
+  const usedIds = new Set<number>();
+  const takeFrom = (list: HskWord[], dest: HskWord[], limit: number) => {
+    for (const w of list) {
+      if (dest.length >= limit) break;
+      if (usedIds.has(w.id)) continue;
+      usedIds.add(w.id);
+      dest.push(w);
+    }
+  };
+
+  const targetWords: HskWord[] = [];
+  takeFrom(unseen, targetWords, primaryQuota);
+  takeFrom(redWords, targetWords, primaryQuota);
+  takeFrom(orangeWords, targetWords, primaryQuota);
+  takeFrom(greenWords, targetWords, primaryQuota);
+
+  const reviewWords: HskWord[] = [];
+  if (reviewQuota > 0) {
+    takeFrom(redWords, reviewWords, reviewQuota);
+    takeFrom(orangeWords, reviewWords, reviewQuota);
+    takeFrom(greenWords, reviewWords, reviewQuota);
+  }
+
+  // Garantit au moins 4 mots dans la leçon si possible
+  const combinedCount = () => targetWords.length + reviewWords.length;
+  if (combinedCount() < 4) {
+    takeFrom(unseen, targetWords, 4 - reviewWords.length);
+  }
+
+  const allLessonWords = [...targetWords, ...reviewWords];
+  const startedUnseenIds = new Set(
+    allLessonWords.filter((w) => getWordStatus(progress, w.id) === 0).map((w) => w.id)
+  );
+
+  return {
+    unit,
+    targetWords,
+    reviewWords,
+    allLessonWords,
+    startedUnseenIds,
+    redValveActive,
+    totalHsk1Red,
+  };
+}
+
+function pickBestHsk1Sentence(word: HskWord): HskSentence | null {
+  const direct = getSentenceForWord(word);
+  if (direct && direct.level === 1) return direct;
+  const candidates = sentencesByWordId.get(word.id) || [];
+  const hsk1 = candidates.find((s) => s.level === 1);
+  return hsk1 || direct || candidates[0] || null;
+}
+
+function buildUsageTip(word: HskWord, sentence: HskSentence | null): string {
+  const catLabel = categoriesById.get(word.categoryId)?.label;
+  const dialogue = (dialoguesByWordId.get(word.id) || []).find((d) => d.level === 1);
+  const posLower = word.pos.toLowerCase();
+
+  let posHint = 'S’emploie directement dans une phrase simple HSK 1';
+  if (posLower.includes('v')) {
+    posHint = 'Verbe d’action ou d’état : se place juste après le sujet (Sujet + Verbe + Objet)';
+  } else if (posLower.includes('pron')) {
+    posHint = 'Pronom : remplace un nom en position de sujet ou de complément';
+  } else if (posLower.includes('n')) {
+    posHint = 'Nom : s’utilise comme sujet ou complément, souvent précédé d’un classificateur (ex. 个)';
+  } else if (posLower.includes('adv')) {
+    posHint = 'Adverbe : se place toujours avant le verbe ou l’adjectif qu’il modifie';
+  } else if (posLower.includes('adj')) {
+    posHint = 'Adjectif : souvent précédé de 很 (hěn) lorsqu’il sert de prédicat';
+  } else if (posLower.includes('part')) {
+    posHint = 'Particule grammaticale : se place en fin de phrase ou après le mot modifié';
+  } else if (posLower.includes('num') || posLower.includes('m')) {
+    posHint = 'Nombre ou classificateur : sert à compter ou préciser une quantité';
+  }
+
+  const parts = [posHint];
+  if (dialogue?.contextFr) {
+    parts.push(`Situation fréquente : ${dialogue.contextFr.toLowerCase()}.`);
+  } else if (catLabel) {
+    parts.push(`Thème : ${catLabel}.`);
+  }
+  if (sentence) {
+    parts.push(`Exemple : « ${sentence.hanzi} » (${sentence.fr}).`);
+  }
+  return parts.join(' ');
+}
+
+function buildTeachStep(word: HskWord, idx: number): LessonTeachStep {
+  const chars = getWordChars(word);
+  const relatedMap = new Map<number, HskWord>();
+  for (const ch of chars) {
+    for (const rw of getRelatedWordsForChar(ch)) {
+      if (rw.level === 1 && rw.id !== word.id && !relatedMap.has(rw.id)) {
+        relatedMap.set(rw.id, rw);
+      }
+      if (relatedMap.size >= 2) break;
+    }
+    if (relatedMap.size >= 2) break;
+  }
+  const sentence = pickBestHsk1Sentence(word);
+  return {
+    type: 'teach',
+    uid: `teach-${word.id}-${idx}`,
+    word,
+    chars,
+    relatedWords: Array.from(relatedMap.values()),
+    sentence,
+    usageTip: buildUsageTip(word, sentence),
+  };
+}
+
+function containsHanzi(text: string): boolean {
+  return /[\u4e00-\u9fff]/.test(text);
+}
+
+export function applyPinyinPolicy(q: QuizQuestion, policy: PinyinPolicy): QuizQuestion {
+  if (policy === 'visible') {
+    const revealedSub =
+      q.kind !== 'hanzi-to-pinyin' && !q.promptSub && q.hintPinyin ? q.hintPinyin : q.promptSub;
+    return {
+      ...q,
+      promptSub: revealedSub,
+      hintPinyin: undefined,
+    };
+  }
+
+  if (policy === 'hint') {
+    const isHanziPrompt =
+      q.kind === 'hanzi-to-fr' ||
+      q.kind === 'usage-context' ||
+      q.kind === 'true-false' ||
+      q.kind === 'sentence-cloze' ||
+      q.kind === 'dialogue';
+    const nextHint =
+      isHanziPrompt && !q.hintPinyin && q.promptSub && !containsHanzi(q.promptSub)
+        ? q.promptSub
+        : q.hintPinyin;
+    return {
+      ...q,
+      promptSub: isHanziPrompt ? undefined : q.promptSub,
+      hintPinyin: nextHint,
+      options: q.options?.map((opt) =>
+        containsHanzi(opt.label) ? { ...opt, sublabel: undefined } : opt
+      ),
+    };
+  }
+
+  // policy === 'hidden' : aucun pinyin pendant la question
+  // Attention : sur hanzi-to-pinyin, promptSub contient word.fr (à conserver !).
+  const keepPromptSub =
+    q.kind === 'hanzi-to-pinyin' || q.kind === 'sentence-order';
+  return {
+    ...q,
+    promptSub: keepPromptSub ? q.promptSub : undefined,
+    hintPinyin: undefined,
+    options: q.options?.map((opt) =>
+      containsHanzi(opt.label) ? { ...opt, sublabel: undefined, pinyin: undefined } : opt
+    ),
+  };
+}
+
+function buildUsageContextQuestion(
+  uid: string,
+  word: HskWord,
+  pool: HskWord[],
+  pinyinPolicy: PinyinPolicy
+): QuizQuestion {
+  const sent = pickBestHsk1Sentence(word);
+  if (sent) {
+    const distractors = HSK1_SENTENCES.filter(
+      (s) => s.id !== sent.id && s.hanzi !== sent.hanzi && !s.hanzi.includes(word.hanzi)
+    ).slice(0, 3);
+    if (distractors.length === 3) {
+      const rawOptions = [
+        {
+          id: sent.id,
+          label: sent.hanzi,
+          sublabel: pinyinPolicy === 'visible' ? sent.pinyin : undefined,
+          isCorrect: true,
+        },
+        ...distractors.map((d) => ({
+          id: d.id,
+          label: d.hanzi,
+          sublabel: pinyinPolicy === 'visible' ? d.pinyin : undefined,
+          isCorrect: false,
+        })),
+      ];
+      // Mélange déterministe léger basé sur l'id du mot pour varier la position
+      const shift = word.id % rawOptions.length;
+      const rotated = [...rawOptions.slice(shift), ...rawOptions.slice(0, shift)];
+      return {
+        uid,
+        kind: 'usage-context',
+        word,
+        promptTitle: 'Quelle phrase exprime correctement cette situation ?',
+        promptMain: `« ${sent.fr} »`,
+        audioPath: sent.audio,
+        sentence: sent,
+        options: rotated,
+      };
+    }
+  }
+
+  const distractors = pickDistractors(word, pool, HSK1_WORDS, 3, {
+    distinctField: 'fr',
+    excludeSamePinyin: true,
+  });
+  const formatUsageOption = (w: HskWord) => {
+    const cat = categoriesById.get(w.categoryId)?.short || 'HSK 1';
+    return `${cat} — pour exprimer « ${w.fr} »`;
+  };
+  const rawOptions = [
+    { id: String(word.id), label: formatUsageOption(word), isCorrect: true },
+    ...distractors.map((d) => ({
+      id: String(d.id),
+      label: formatUsageOption(d),
+      isCorrect: false,
+    })),
+  ];
+  const shift = word.id % rawOptions.length;
+  return {
+    uid,
+    kind: 'usage-context',
+    word,
+    promptTitle: 'Dans quel contexte utilise-t-on ce mot ?',
+    promptMain: word.hanzi,
+    promptSub: pinyinPolicy === 'visible' ? word.pinyin : undefined,
+    ...(pinyinPolicy === 'hint' ? { hintPinyin: word.pinyin } : {}),
+    audioPath: word.audio,
+    options: [...rawOptions.slice(shift), ...rawOptions.slice(0, shift)],
+  };
+}
+
+function buildLessonQuestion(params: {
+  uid: string;
+  word: HskWord;
+  preferredKinds: QuestionKind[];
+  pool: HskWord[];
+  pinyinPolicy: PinyinPolicy;
+}): QuizQuestion {
+  const { uid, word, preferredKinds, pool, pinyinPolicy } = params;
+  const hsk1Sent = pickBestHsk1Sentence(word) ?? undefined;
+  const hsk1Dialogue: HskDialogue | undefined = (dialoguesByWordId.get(word.id) || []).find(
+    (d) => d.level === 1
+  );
+
+  for (const kind of preferredKinds) {
+    if (kind === 'usage-context') {
+      return applyPinyinPolicy(
+        buildUsageContextQuestion(uid, word, pool, pinyinPolicy),
+        pinyinPolicy
+      );
+    }
+    const built = buildQuestionByKind(
+      kind,
+      uid,
+      word,
+      hsk1Sent,
+      pool,
+      HSK1_WORDS,
+      pinyinPolicy !== 'visible',
+      hsk1Dialogue
+    );
+    if (built) {
+      return applyPinyinPolicy(built, pinyinPolicy);
+    }
+  }
+
+  // Fallback garanti
+  const fallback = buildQuestionByKind(
+    'hanzi-to-fr',
+    uid,
+    word,
+    hsk1Sent,
+    pool,
+    HSK1_WORDS,
+    pinyinPolicy !== 'visible',
+    hsk1Dialogue
+  )!;
+  return applyPinyinPolicy(fallback, pinyinPolicy);
+}
+
+export function generateHsk1Lesson(params: {
+  progress: ProfileProgressState;
+  unitId?: string;
+  profileId?: ProfileId;
+  now?: number;
+}): GeneratedLesson {
+  const selection = selectLessonWords(params);
+  const { targetWords, reviewWords, allLessonWords, startedUnseenIds } = selection;
+
+  const teachCandidates = allLessonWords.filter((w) => {
+    const st = getWordStatus(params.progress, w.id);
+    return st === 0 || st === 1;
+  });
+  const teachWords =
+    teachCandidates.length > 0 ? teachCandidates : targetWords.slice(0, Math.min(2, targetWords.length));
+
+  const steps: LessonStep[] = [];
+  const firstBatchTeach = teachWords.slice(0, 2);
+  const secondBatchTeach = teachWords.slice(2);
+
+  firstBatchTeach.forEach((w, idx) => {
+    steps.push(buildTeachStep(w, idx));
+  });
+
+  const wordAt = (list: HskWord[], idx: number): HskWord =>
+    list[idx % list.length] || allLessonWords[0];
+
+  let exNum = 0;
+  const pushExercise = (
+    phase: LessonPhase,
+    pinyinPolicy: PinyinPolicy,
+    word: HskWord,
+    preferredKinds: QuestionKind[]
+  ) => {
+    exNum += 1;
+    steps.push({
+      type: 'exercise',
+      uid: `lesson-ex-${exNum}-${word.id}`,
+      exerciseIndex: exNum,
+      totalExercises: LESSON_EXERCISE_COUNT,
+      phase,
+      pinyinPolicy,
+      question: buildLessonQuestion({
+        uid: `lq-${exNum}-${word.id}`,
+        word,
+        preferredKinds,
+        pool: allLessonWords,
+        pinyinPolicy,
+      }),
+    });
+  };
+
+  // Phase 1 (Exos 1-5) : Ancrage immédiat — Pinyin visible
+  const phase1Plans: Array<[HskWord, QuestionKind[]]> = [
+    [wordAt(firstBatchTeach.length > 0 ? firstBatchTeach : targetWords, 0), ['audio-to-hanzi', 'hanzi-to-fr']],
+    [wordAt(firstBatchTeach.length > 0 ? firstBatchTeach : targetWords, 1), ['hanzi-to-fr', 'audio-to-fr']],
+    [wordAt(targetWords, 0), ['char-build', 'hanzi-to-pinyin']],
+    [wordAt(targetWords, 1), ['tone-pick', 'audio-to-pinyin']],
+    [wordAt(targetWords, 0), ['hanzi-to-fr', 'true-false']],
+  ];
+  for (const [w, kinds] of phase1Plans) {
+    pushExercise(1, 'visible', w, kinds);
+  }
+
+  secondBatchTeach.forEach((w, idx) => {
+    steps.push(buildTeachStep(w, idx + firstBatchTeach.length));
+  });
+
+  // Phase 2 (Exos 6-10) : Contexte & Usage — Pinyin masqué avec bouton indice
+  const phase2Pool = targetWords.length > 0 ? targetWords : allLessonWords;
+  const phase2Review = reviewWords.length > 0 ? reviewWords[0] : wordAt(phase2Pool, 2);
+  const phase2Plans: Array<[HskWord, QuestionKind[]]> = [
+    [wordAt(phase2Pool, 0), ['usage-context', 'sentence-cloze']],
+    [wordAt(phase2Pool, 1), ['sentence-cloze', 'usage-context']],
+    [wordAt(phase2Pool, 2), ['dialogue', 'usage-context']],
+    [phase2Review, ['audio-to-fr', 'hanzi-to-fr']],
+    [wordAt(phase2Pool, 2), ['sentence-cloze', 'true-false', 'usage-context']],
+  ];
+  for (const [w, kinds] of phase2Plans) {
+    pushExercise(2, 'hint', w, kinds);
+  }
+
+  // Phase 3 (Exos 11-15) : Production active & Lecture sans pinyin
+  const mixPool = reviewWords.length > 0 ? [...targetWords, ...reviewWords] : allLessonWords;
+  const phase3Plans: Array<[HskWord, QuestionKind[]]> = [
+    [wordAt(mixPool, 0), ['sentence-order', 'fr-to-hanzi']],
+    [wordAt(mixPool, 1), ['fr-to-hanzi', 'hanzi-to-fr']],
+    [wordAt(mixPool, 2), ['hanzi-to-fr', 'usage-context']],
+    [wordAt(mixPool, 3), ['usage-context', 'fr-to-hanzi']],
+    [wordAt(mixPool, 0), ['pair-match', 'fr-to-hanzi']],
+  ];
+  for (const [w, kinds] of phase3Plans) {
+    pushExercise(3, 'hidden', w, kinds);
+  }
+
+  return {
+    selection,
+    startedUnseenIds,
+    steps,
+  };
+}
