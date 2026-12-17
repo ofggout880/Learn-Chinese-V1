@@ -922,7 +922,8 @@ export function LessonView({
                                 <button
                                   key={toneVal}
                                   type="button"
-                                  className={`btn btn-sm tone-btn ${cls}`}
+                                  className={`tone-choice-btn ${cls}`}
+                                  aria-pressed={isChosen}
                                   disabled={answeredCorrect !== null}
                                   onClick={() =>
                                     setPickedTones((prev) => ({ ...prev, [idx]: toneVal }))
