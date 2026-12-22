@@ -256,7 +256,7 @@ describe('Lot 2 — Nouveaux formats d’exercices', () => {
       fireEvent.click(btn);
     }
     fireEvent.click(screen.getByRole('button', { name: /Valider le mot/i }));
-    expect(onAnswer).toHaveBeenCalledWith(targetWord.id, true, 'char-build');
+    expect(onAnswer).toHaveBeenCalledWith(targetWord.id, true, 'char-build', expect.any(Object));
   });
 
   it('tone-pick valide les tons exacts et signale une erreur si un ton est faux', () => {
@@ -291,7 +291,7 @@ describe('Lot 2 — Nouveaux formats d’exercices', () => {
       fireEvent.click(btns[btnIdx]);
     });
     fireEvent.click(screen.getByRole('button', { name: /Valider les tons/i }));
-    expect(onAnswerOk).toHaveBeenCalledWith(word1.id, true, 'tone-pick');
+    expect(onAnswerOk).toHaveBeenCalledWith(word1.id, true, 'tone-pick', expect.any(Object));
     viewOk.unmount();
 
     // Mauvais ton
@@ -308,7 +308,7 @@ describe('Lot 2 — Nouveaux formats d’exercices', () => {
       fireEvent.click(btns[toneOrder.indexOf(wrongTone)]);
     });
     fireEvent.click(screen.getByRole('button', { name: /Valider les tons/i }));
-    expect(onAnswerKo).toHaveBeenCalledWith(word2.id, false, 'tone-pick');
+    expect(onAnswerKo).toHaveBeenCalledWith(word2.id, false, 'tone-pick', expect.any(Object));
   });
 
   it('true-false génère une affirmation Vrai/Faux et la valide dans ExercisesView', () => {
@@ -339,7 +339,7 @@ describe('Lot 2 — Nouveaux formats d’exercices', () => {
     const expectedTrue =
       label.includes('Traduction') ? value === word.fr : value === word.pinyin;
     fireEvent.click(screen.getByRole('button', { name: expectedTrue ? /^Vrai$/ : /^Faux$/ }));
-    expect(onAnswer).toHaveBeenCalledWith(word.id, true, 'true-false');
+    expect(onAnswer).toHaveBeenCalledWith(word.id, true, 'true-false', expect.any(Object));
   });
 
   it('rattache les 4 nouveaux formats aux bons axes dans progressionEngine et les conserve dans syncService', () => {

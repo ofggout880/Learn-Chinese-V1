@@ -1,4 +1,4 @@
-import { ArrowLeft, BookMarked, CheckCircle2, ChevronLeft, ChevronRight, Play, Volume2 } from 'lucide-react';
+import { ArrowLeft, BookMarked, CheckCircle2, ChevronLeft, ChevronRight, Play, RefreshCw, Sparkles, Volume2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExampleSentenceBlock } from '../components/ExampleSentenceBlock';
 import type { DetailTarget } from '../components/WordDetailModal';
@@ -6,6 +6,7 @@ import { audioPlayer } from '../services/audioPlayer';
 import {
   CATEGORIES,
   HSK_UNITS,
+  HSK_WORDS,
   categoriesById,
   getResumeUnitInfo,
   getSentenceForWord,
@@ -14,6 +15,12 @@ import {
   saveLastUnitId,
 } from '../services/hskCatalog';
 import { countWordStatuses, getActiveStudyNotes, getWordStatus } from '../services/progressionEngine';
+import {
+  bootstrapAdaptiveModelFromProgress,
+  getAdaptiveDiagnostics,
+  getAdaptiveProfileSummary,
+} from '../services/adaptiveLearner';
+import { SKILL_LABELS } from '../services/skillAxes';
 import type { QuizFormatFilter, QuizSource } from '../services/quizGenerator';
 import type { HskLevel, HskUnit, MasteryStatus, ProfileProgressState } from '../types/learning';
 
@@ -98,6 +105,8 @@ export function ParcoursView({
   const [activeUnit, setActiveUnit] = useState<HskUnit | null>(null);
   const [cardIndex, setCardIndex] = useState(0);
   const [playingPath, setPlayingPath] = useState<string | null>(null);
+  const [showMlInspector, setShowMlInspector] = useState(false);
+  const [mlRefreshTick, setMlRefreshTick] = useState(0);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
@@ -130,6 +139,17 @@ export function ParcoursView({
   const resumeUnitInfo = useMemo(
     () => getResumeUnitInfo(progress, progress.profileId),
     [progress]
+  );
+
+  const adaptiveSummary = useMemo(
+    () => getAdaptiveProfileSummary(progress, HSK_WORDS),
+    [progress, mlRefreshTick]
+  );
+
+  const isMatthieu = progress.profileId === 'matthieu';
+  const adaptiveDiagnostics = useMemo(
+    () => (showMlInspector && isMatthieu ? getAdaptiveDiagnostics(progress, HSK_WORDS) : null),
+    [showMlInspector, isMatthieu, progress, mlRefreshTick]
   );
 
   if (activeUnit && currentWord) {
@@ -484,6 +504,45 @@ export function ParcoursView({
         </div>
       </div>
 
+      <section className="surface-panel adaptive-ml-card" aria-label="Parcours personnalisé ML">
+        <div className="adaptive-ml-info">
+          {isMatthieu ? (
+            <button
+              type="button"
+              className="adaptive-ml-badge adaptive-ml-badge-secret"
+              onClick={() => setShowMlInspector(true)}
+              aria-label="Ouvrir l’inspecteur ML de Matthieu"
+            >
+              <Sparkles size={12} aria-hidden="true" />
+              <span>IA locale · Matthieu</span>
+            </button>
+          ) : (
+            <span className="adaptive-ml-badge">
+              <Sparkles size={12} aria-hidden="true" />
+              <span>IA locale · Agathe</span>
+            </span>
+          )}
+          <strong className="adaptive-ml-title">Parcours 100 % personnalisé</strong>
+          <p className="page-desc" style={{ margin: 0 }}>
+            {adaptiveSummary.focusReasonFr}
+            {adaptiveSummary.avgValidResponseMs !== null
+              ? ` · Temps actif moyen : ${(adaptiveSummary.avgValidResponseMs / 1000).toFixed(1)} s`
+              : ''}
+            {adaptiveSummary.sampleCount > 0
+              ? ` (${adaptiveSummary.sampleCount} réponses apprises)`
+              : ''}
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={() => onLaunchQuiz({ type: 'adaptive' }, 'mix')}
+        >
+          <Play size={14} />
+          <span>Lancer mon parcours personnalisé</span>
+        </button>
+      </section>
+
       {resumeUnitInfo && (
         <section className="surface-panel parcours-resume-card" aria-label="Reprendre le palier en cours">
           <div className="parcours-resume-info">
@@ -769,6 +828,177 @@ export function ParcoursView({
           return cards;
         })}
       </div>
+
+      {showMlInspector && isMatthieu && adaptiveDiagnostics && (
+        <div
+          className="modal-backdrop"
+          role="presentation"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowMlInspector(false);
+          }}
+        >
+          <section
+            className="modal-panel ml-inspector-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mini-dashboard ML — Matthieu"
+          >
+            <div className="modal-head">
+              <div>
+                <span className="adaptive-ml-badge">
+                  <Sparkles size={12} aria-hidden="true" />
+                  <span>Inspecteur ML · Matthieu</span>
+                </span>
+                <h2 className="section-heading" style={{ marginTop: '6px', marginBottom: 0 }}>
+                  Modèle adaptatif & prédictions
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setShowMlInspector(false)}
+                aria-label="Fermer l’inspecteur ML"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="ml-inspector-section">
+              <div className="ml-inspector-section-head">
+                <h3>1. Données collectées (Supabase + Live)</h3>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => {
+                    bootstrapAdaptiveModelFromProgress(progress, HSK_WORDS, true);
+                    setMlRefreshTick((n) => n + 1);
+                  }}
+                >
+                  <RefreshCw size={13} />
+                  <span>Recalibrer</span>
+                </button>
+              </div>
+              <div className="ml-kpi-grid">
+                <div className="ml-kpi-box">
+                  <span className="ml-kpi-val tabular-num">{adaptiveDiagnostics.dataStats.wordsPracticed}</span>
+                  <span className="ml-kpi-lbl">Mots pratiqués</span>
+                </div>
+                <div className="ml-kpi-box">
+                  <span className="ml-kpi-val tabular-num">{adaptiveDiagnostics.dataStats.historicalAnswers}</span>
+                  <span className="ml-kpi-lbl">Réponses Supabase</span>
+                </div>
+                <div className="ml-kpi-box">
+                  <span className="ml-kpi-val tabular-num">{adaptiveDiagnostics.dataStats.liveSampleCount}</span>
+                  <span className="ml-kpi-lbl">Obs. chronométrées</span>
+                </div>
+                <div className="ml-kpi-box">
+                  <span className="ml-kpi-val tabular-num">
+                    {adaptiveDiagnostics.dataStats.avgValidResponseMs !== null
+                      ? `${(adaptiveDiagnostics.dataStats.avgValidResponseMs / 1000).toFixed(1)} s`
+                      : '—'}
+                  </span>
+                  <span className="ml-kpi-lbl">Temps actif moyen</span>
+                </div>
+              </div>
+              <p className="page-desc" style={{ marginTop: '8px', marginBottom: 0 }}>
+                Sinogrammes connus : <strong>{adaptiveDiagnostics.dataStats.knownCharsCount}</strong> · Outliers distraction filtrés :{' '}
+                <strong>{adaptiveDiagnostics.dataStats.outlierFilteredCount}</strong> · Indices utilisés :{' '}
+                <strong>{adaptiveDiagnostics.dataStats.hintCountTotal}</strong>
+              </p>
+            </div>
+
+            <div className="ml-inspector-section">
+              <h3>2. Entraînement du modèle</h3>
+              <p className="page-desc" style={{ marginBottom: '8px' }}>
+                <strong>{adaptiveDiagnostics.trainingStats.algorithm}</strong> ·{' '}
+                {adaptiveDiagnostics.trainingStats.featureCount} variables ·{' '}
+                <strong>{adaptiveDiagnostics.trainingStats.sampleCount}</strong> exemples appris (
+                {adaptiveDiagnostics.trainingStats.historicalSampleCount} Supabase +{' '}
+                {adaptiveDiagnostics.trainingStats.liveSampleCount} live)
+              </p>
+              <div className="ml-weights-list">
+                {adaptiveDiagnostics.trainingStats.weights.map((w) => (
+                  <div key={w.key} className="ml-weight-row">
+                    <span className="ml-weight-label">{w.labelFr}</span>
+                    <span className="ml-weight-vals tabular-num">
+                      <strong>{w.weight >= 0 ? `+${w.weight.toFixed(2)}` : w.weight.toFixed(2)}</strong>
+                      <span className={`ml-weight-delta ${w.delta >= 0 ? 'pos' : 'neg'}`}>
+                        ({w.delta >= 0 ? `+${w.delta.toFixed(2)}` : w.delta.toFixed(2)})
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="ml-inspector-section">
+              <h3>3. Résultats & prédictions produites</h3>
+              <p className="page-desc" style={{ marginBottom: '8px' }}>
+                Rappel moyen prédit sur vos mots vus :{' '}
+                <strong>
+                  {adaptiveDiagnostics.predictions.avgPredictedRecall !== null
+                    ? `${Math.round(adaptiveDiagnostics.predictions.avgPredictedRecall * 100)} %`
+                    : '—'}
+                </strong>{' '}
+                · Axe prioritaire : <strong>{adaptiveDiagnostics.predictions.focusAxisLabel}</strong>
+              </p>
+
+              <div className="ml-axis-grid">
+                {adaptiveDiagnostics.predictions.axisBreakdown.map((ax) => (
+                  <div key={ax.axis} className="ml-axis-box">
+                    <div className="ml-axis-top">
+                      <strong>{ax.label}</strong>
+                      <span className="tabular-num">
+                        {ax.avgPredictedRecall !== null ? `${Math.round(ax.avgPredictedRecall * 100)} %` : '—'}
+                      </span>
+                    </div>
+                    <div className="ml-axis-sub tabular-num">
+                      Réel : {ax.observedAccuracy !== null ? `${Math.round(ax.observedAccuracy * 100)} %` : '—'} ({ax.attempts} essais) · w=
+                      {ax.modelWeight >= 0 ? `+${ax.modelWeight.toFixed(2)}` : ax.modelWeight.toFixed(2)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {adaptiveDiagnostics.predictions.fragileWords.length > 0 && (
+                <div style={{ marginTop: '12px' }}>
+                  <strong className="ml-subhead">Top 5 mots fragiles (rappel prédit le plus bas)</strong>
+                  <div className="ml-word-pred-list">
+                    {adaptiveDiagnostics.predictions.fragileWords.map((item) => (
+                      <div key={item.word.id} className="ml-word-pred-row">
+                        <span>
+                          <strong>{item.word.hanzi}</strong> <span className="page-desc">({item.word.pinyin})</span>
+                        </span>
+                        <span className="tabular-num ml-pred-meta">
+                          {SKILL_LABELS[item.weakestAxis].label} · <strong>{Math.round(item.minP * 100)} %</strong>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {adaptiveDiagnostics.predictions.recommendedNext.length > 0 && (
+                <div style={{ marginTop: '12px' }}>
+                  <strong className="ml-subhead">Prochains mots choisis par le parcours IA</strong>
+                  <div className="ml-word-pred-list">
+                    {adaptiveDiagnostics.predictions.recommendedNext.map((item) => (
+                      <div key={item.word.id} className="ml-word-pred-row">
+                        <span>
+                          <strong>{item.word.hanzi}</strong> <span className="page-desc">({item.word.fr})</span>
+                        </span>
+                        <span className="tabular-num ml-pred-meta">
+                          {item.bucket} · <strong>{Math.round(item.minP * 100)} %</strong>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

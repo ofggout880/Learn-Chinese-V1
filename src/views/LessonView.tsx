@@ -20,10 +20,12 @@ import { HSK_UNITS, HSK_WORDS, categoriesById } from '../services/hskCatalog';
 import {
   LESSON_EXERCISE_COUNT,
   RED_BACKLOG_VALVE_THRESHOLD,
+  buildRetryVariantStep,
   generateHsk1Lesson,
   pickRecommendedHsk1Unit,
   type GeneratedLesson,
   type LessonExerciseStep,
+  type PinyinPolicy,
 } from '../services/lessonGenerator';
 import { countWordStatuses, getWordStatus } from '../services/progressionEngine';
 import type { QuestionKind, QuizOption } from '../services/quizGenerator';
@@ -51,6 +53,14 @@ interface LessonViewProps {
 interface RetryItem {
   step: LessonExerciseStep;
   attempts: number;
+  angleLabel: string;
+}
+
+interface WordRetryTracker {
+  consecutiveOk: number;
+  errors: number;
+  previousKinds: QuestionKind[];
+  previousPolicies: PinyinPolicy[];
 }
 
 const STATUS_LABEL: Record<MasteryStatus, string> = {
@@ -102,6 +112,8 @@ export function LessonView({
 
   const mismatchTimerRef = useRef<number | null>(null);
   const completedSessionRef = useRef(false);
+  const retryTrackerRef = useRef<Map<number, WordRetryTracker>>(new Map());
+  const retrySeqRef = useRef(0);
 
   const hsk1Counts = useMemo(() => countWordStatuses(HSK1_WORDS, progress), [progress]);
   const recommendedUnit = useMemo(
@@ -137,6 +149,8 @@ export function LessonView({
     setStepIdx(0);
     setRetryQueue([]);
     setActiveRetry(null);
+    retryTrackerRef.current = new Map();
+    retrySeqRef.current = 0;
     setFirstTryCorrect(0);
     completedSessionRef.current = false;
     resetExerciseState();
@@ -193,21 +207,71 @@ export function LessonView({
   const finalizeExercise = (ok: boolean, audioText?: string) => {
     if (!currentStep || currentStep.type !== 'exercise' || !lesson) return;
     const q = currentStep.question;
+    const wordId = q.word.id;
     setAnsweredCorrect(ok);
 
+    const enqueueVariant = (forceHiddenPinyin: boolean, nextAttempts: number) => {
+      const tracker = retryTrackerRef.current.get(wordId);
+      if (!tracker) return;
+      retrySeqRef.current += 1;
+      const variant = buildRetryVariantStep({
+        word: q.word,
+        pool: lesson.selection.allLessonWords,
+        previousKinds: tracker.previousKinds,
+        previousPolicies: tracker.previousPolicies,
+        forceHiddenPinyin,
+        uidSuffix: String(retrySeqRef.current),
+      });
+      tracker.previousKinds.push(variant.step.question.kind);
+      tracker.previousPolicies.push(variant.step.pinyinPolicy);
+      setRetryQueue((prev) => [
+        ...prev,
+        { step: variant.step, attempts: nextAttempts, angleLabel: variant.angleLabel },
+      ]);
+    };
+
     if (!activeRetry) {
-      const cap = lesson.startedUnseenIds.has(q.word.id);
-      onAnswerWord(q.word.id, ok, q.kind, cap);
+      const cap = lesson.startedUnseenIds.has(wordId);
+      onAnswerWord(wordId, ok, q.kind, cap);
       if (ok) {
         setFirstTryCorrect((c) => c + 1);
       } else {
-        setRetryQueue((prev) => [...prev, { step: currentStep, attempts: 1 }]);
+        const existing = retryTrackerRef.current.get(wordId);
+        if (existing) {
+          existing.consecutiveOk = 0;
+          existing.errors += 1;
+          existing.previousKinds.push(q.kind);
+          existing.previousPolicies.push(currentStep.pinyinPolicy);
+        } else {
+          retryTrackerRef.current.set(wordId, {
+            consecutiveOk: 0,
+            errors: 1,
+            previousKinds: [q.kind],
+            previousPolicies: [currentStep.pinyinPolicy],
+          });
+          enqueueVariant(false, 1);
+        }
       }
-    } else if (!ok && activeRetry.attempts < 2) {
-      setRetryQueue((prev) => [
-        ...prev,
-        { step: activeRetry.step, attempts: activeRetry.attempts + 1 },
-      ]);
+    } else {
+      const tracker = retryTrackerRef.current.get(wordId) || {
+        consecutiveOk: 0,
+        errors: 1,
+        previousKinds: [q.kind],
+        previousPolicies: [currentStep.pinyinPolicy],
+      };
+      retryTrackerRef.current.set(wordId, tracker);
+
+      if (ok) {
+        tracker.consecutiveOk += 1;
+        // Exige 2 bonnes réponses variées consécutives (la 2e sans pinyin) pour valider le mot
+        if (tracker.consecutiveOk < 2) {
+          enqueueVariant(true, activeRetry.attempts + 1);
+        }
+      } else {
+        tracker.consecutiveOk = 0;
+        tracker.errors += 1;
+        enqueueVariant(false, activeRetry.attempts + 1);
+      }
     }
 
     if (q.audioPath) {
@@ -502,7 +566,7 @@ export function LessonView({
     : Math.min(1, completedExercisesCount / LESSON_EXERCISE_COUNT);
 
   const phaseBadge = activeRetry
-    ? 'Rattrapage'
+    ? `Rattrapage · ${activeRetry.angleLabel}`
     : currentStep.type === 'teach'
       ? 'Fiche Découverte'
       : currentStep.phase === 1

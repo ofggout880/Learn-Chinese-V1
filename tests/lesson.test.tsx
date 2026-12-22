@@ -6,6 +6,7 @@ import { LessonView } from '../src/views/LessonView';
 import {
   LESSON_EXERCISE_COUNT,
   RED_BACKLOG_VALVE_THRESHOLD,
+  buildRetryVariantStep,
   generateHsk1Lesson,
   selectLessonWords,
 } from '../src/services/lessonGenerator';
@@ -168,5 +169,33 @@ describe('Mode Leçon HSK 1 & Refonte Dashboard', () => {
     expect(secondFilled).toHaveLength(0);
 
     unmount();
+  });
+
+  it('fait varier les angles de rattrapage (L-B) entre caractère caché, pont et sans pinyin', () => {
+    const word = HSK1_WORDS[0];
+    const pool = HSK1_WORDS.slice(0, 6);
+
+    const v1 = buildRetryVariantStep({
+      word,
+      pool,
+      previousKinds: ['hanzi-to-fr'],
+      previousPolicies: ['hidden'],
+      uidSuffix: '1',
+    });
+    expect(v1.step.question.kind).not.toBe('hanzi-to-fr');
+    expect(v1.step.pinyinPolicy).toBe('visible');
+    expect(v1.angleLabel).toMatch(/Caractère caché/i);
+
+    const v2 = buildRetryVariantStep({
+      word,
+      pool,
+      previousKinds: ['hanzi-to-fr', v1.step.question.kind],
+      previousPolicies: ['hidden', v1.step.pinyinPolicy],
+      forceHiddenPinyin: true,
+      uidSuffix: '2',
+    });
+    expect(v2.step.pinyinPolicy).toBe('hidden');
+    expect(v2.step.question.kind).not.toBe(v1.step.question.kind);
+    expect(v2.angleLabel).toMatch(/Sans pinyin/i);
   });
 });

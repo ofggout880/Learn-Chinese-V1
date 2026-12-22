@@ -3189,3 +3189,245 @@ button {
   gap: var(--space-2);
   flex-wrap: wrap;
 }
+
+/* ==========================================================================
+   Parcours IA personnalisé & Inspecteur ML caché
+   ========================================================================== */
+
+.adaptive-ml-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+  background: linear-gradient(135deg, var(--color-accent-soft) 0%, var(--color-paper-surface) 100%);
+  border-color: rgba(31, 111, 74, 0.28);
+  box-shadow: var(--shadow-sm);
+}
+
+.adaptive-ml-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.adaptive-ml-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-accent-strong);
+  background-color: rgba(31, 111, 74, 0.14);
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+}
+
+.adaptive-ml-title {
+  font-size: var(--text-base);
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+@media (max-width: 820px) {
+  .adaptive-ml-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.adaptive-ml-badge-secret {
+  border: 0;
+  cursor: pointer;
+  font-family: inherit;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.adaptive-ml-badge-secret:hover {
+  background-color: rgba(31, 111, 74, 0.22);
+}
+
+.adaptive-ml-badge-secret:active {
+  transform: scale(0.98);
+}
+
+.ml-inspector-modal {
+  max-width: 640px;
+}
+
+.ml-inspector-section {
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.ml-inspector-section h3 {
+  margin: 0 0 8px;
+  font-size: var(--text-sm);
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--color-ink);
+}
+
+.ml-inspector-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: 8px;
+}
+
+.ml-inspector-section-head h3 {
+  margin: 0;
+}
+
+.ml-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .ml-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.ml-kpi-box {
+  background-color: var(--color-paper);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ml-kpi-val {
+  font-size: var(--text-lg);
+  font-weight: 800;
+  color: var(--color-ink);
+}
+
+.ml-kpi-lbl {
+  font-size: 0.72rem;
+  color: var(--color-ink-muted);
+}
+
+.ml-weights-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  background-color: var(--color-paper);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+}
+
+@media (max-width: 600px) {
+  .ml-weights-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ml-weight-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.78rem;
+  padding: 2px 0;
+}
+
+.ml-weight-label {
+  color: var(--color-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ml-weight-vals {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ml-weight-delta {
+  font-size: 0.72rem;
+}
+
+.ml-weight-delta.pos {
+  color: var(--color-accent-strong);
+}
+
+.ml-weight-delta.neg {
+  color: #b45309;
+}
+
+.ml-axis-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 600px) {
+  .ml-axis-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ml-axis-box {
+  background-color: var(--color-paper);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 8px 10px;
+}
+
+.ml-axis-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: var(--text-sm);
+}
+
+.ml-axis-sub {
+  font-size: 0.74rem;
+  color: var(--color-ink-muted);
+  margin-top: 2px;
+}
+
+.ml-subhead {
+  display: block;
+  font-size: 0.8rem;
+  margin-bottom: 6px;
+}
+
+.ml-word-pred-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ml-word-pred-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  background-color: var(--color-paper);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+}
+
+.ml-pred-meta {
+  font-size: 0.76rem;
+  color: var(--color-ink-muted);
+  flex-shrink: 0;
+}

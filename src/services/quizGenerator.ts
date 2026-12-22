@@ -15,6 +15,7 @@ import {
   getWordStatus,
 } from './progressionEngine';
 import { SKILL_BY_KIND } from './skillAxes';
+import { getAdaptiveRecommendedAxis, selectAdaptiveParcoursWords } from './adaptiveLearner';
 import { isCjkChar } from './charGlossary';
 
 export type QuizSource =
@@ -25,7 +26,8 @@ export type QuizSource =
   | { type: 'level'; level: HskLevel | 'all'; categoryIds?: string[] }
   | { type: 'due' }
   | { type: 'errors' }
-  | { type: 'review' };
+  | { type: 'review' }
+  | { type: 'adaptive' };
 
 export type QuizFormatFilter = 'mix' | 'audio' | 'vocab' | 'sentences';
 
@@ -635,6 +637,9 @@ export function selectSourceWords(
     const errIds = new Set(getActiveErrorWordIds(progress));
     return allWords.filter((w) => errIds.has(w.id));
   }
+  if (source.type === 'adaptive') {
+    return selectAdaptiveParcoursWords(allWords, progress, 14, now);
+  }
   // review: words in Orange (2) or Green (3) or Red (1)
   const active = allWords.filter((w) => getWordStatus(progress, w.id) >= 1);
   return active.length > 0 ? active : allWords.filter((w) => w.level === 1);
@@ -1229,6 +1234,8 @@ export function generateQuizSession(params: {
       if (!pushed) break;
       idxInBucket += 1;
     }
+  } else if (source.type === 'adaptive') {
+    sortedPool = pool;
   } else {
     sortedPool = sortByPriority(pool);
   }
@@ -1488,6 +1495,8 @@ export function generateQuizSession(params: {
     const wordProg = progress.words[String(word.id)];
     const recent = wordProg?.recentKinds || [];
     const lastRecent = recent.length > 0 ? recent[recent.length - 1] : null;
+    const adaptiveAxis =
+      source.type === 'adaptive' ? getAdaptiveRecommendedAxis(word, progress, allWords, now) : null;
 
     const rankedKinds = allowedKinds
       .map((kind) => {
@@ -1517,6 +1526,9 @@ export function generateQuizSession(params: {
         );
         if (hasActiveErr && wordProg?.lastErrorAxis === axis) {
           score += 6;
+        }
+        if (adaptiveAxis && adaptiveAxis === axis) {
+          score += 4.5;
         }
         return { kind, score };
       })

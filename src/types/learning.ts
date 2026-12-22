@@ -93,6 +93,23 @@ export interface SkillStat {
   streak: number;
 }
 
+export type ResponseTimingCategory =
+  | 'impulsive'
+  | 'fast'
+  | 'normal'
+  | 'hesitant'
+  | 'distracted_outlier';
+
+export interface AttemptTelemetryInput {
+  activeResponseMs: number;
+  rawElapsedMs: number;
+  wasInterrupted: boolean;
+  interruptionCount: number;
+  usedHint: boolean;
+  audioReplays: number;
+  hesitationActions: number;
+}
+
 export interface WordProgress {
   status: MasteryStatus;
   streak: number;
@@ -109,6 +126,12 @@ export interface WordProgress {
   easeFactor?: number;
   confidenceScore?: number;
   intervalDays?: number;
+  avgResponseMs?: number;
+  lastResponseMs?: number;
+  relativeLatencyEma?: number;
+  validTimeCount?: number;
+  outlierTimeCount?: number;
+  hintCount?: number;
 }
 
 export interface CharOverride {

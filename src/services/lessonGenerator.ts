@@ -6,6 +6,7 @@ import type {
   HskWord,
   ProfileId,
   ProfileProgressState,
+  SkillAxis,
 } from '../types/learning';
 import {
   HSK_SENTENCES,
@@ -268,25 +269,74 @@ function buildUsageTip(word: HskWord, sentence: HskSentence | null): string {
   return parts.join(' ');
 }
 
-function buildTeachStep(word: HskWord, idx: number): LessonTeachStep {
+function getErrorWeakestAxis(progress: ProfileProgressState, word: HskWord): SkillAxis | null {
+  const wp = progress.words[String(word.id)];
+  if (!wp) return null;
+
+  let worstAxis: SkillAxis | null = null;
+  let worstScore = -1;
+  if (wp.skills) {
+    for (const axis of ['listen', 'prod', 'comp', 'ctx'] as SkillAxis[]) {
+      const st = wp.skills[axis];
+      if (!st || st.ko <= 0) continue;
+      const errRate = st.ko / (st.ok + st.ko);
+      const score = st.ko * 0.5 + errRate * 2;
+      if (score > worstScore) {
+        worstScore = score;
+        worstAxis = axis;
+      }
+    }
+  }
+  if (worstAxis) return worstAxis;
+  if (wp.lastErrorAxis) return wp.lastErrorAxis;
+  return null;
+}
+
+function getPreferredKindsForErrorAxis(axis: SkillAxis | null, fallback: QuestionKind[]): QuestionKind[] {
+  if (!axis) return fallback;
+  const byAxis: Record<SkillAxis, QuestionKind[]> = {
+    listen: ['tone-pick', 'audio-to-hanzi', 'audio-to-fr'],
+    prod: ['fr-to-hanzi', 'char-build', 'hanzi-to-pinyin'],
+    comp: ['hanzi-to-fr', 'hanzi-to-pinyin', 'true-false'],
+    ctx: ['usage-context', 'sentence-cloze', 'dialogue'],
+  };
+  const prioritized = byAxis[axis];
+  const merged: QuestionKind[] = [];
+  for (const k of [...prioritized, ...fallback]) {
+    if (!merged.includes(k)) merged.push(k);
+  }
+  return merged;
+}
+
+function buildTeachStep(word: HskWord, idx: number, progress: ProfileProgressState): LessonTeachStep {
   const chars = getWordChars(word);
-  const relatedMap = new Map<number, HskWord>();
+  const candidates: HskWord[] = [];
+  const seenIds = new Set<number>();
   for (const ch of chars) {
     for (const rw of getRelatedWordsForChar(ch)) {
-      if (rw.level === 1 && rw.id !== word.id && !relatedMap.has(rw.id)) {
-        relatedMap.set(rw.id, rw);
+      if (rw.level === 1 && rw.id !== word.id && !seenIds.has(rw.id)) {
+        seenIds.add(rw.id);
+        candidates.push(rw);
       }
-      if (relatedMap.size >= 2) break;
     }
-    if (relatedMap.size >= 2) break;
   }
+  // L-C : privilégier les mots déjà connus / pratiqués pour l'ancrage mémoriel
+  candidates.sort((a, b) => {
+    const sa = getWordStatus(progress, a.id);
+    const sb = getWordStatus(progress, b.id);
+    if (sb !== sa) return sb - sa;
+    const ca = getWordProgress(progress, a.id).correct;
+    const cb = getWordProgress(progress, b.id).correct;
+    return cb - ca;
+  });
+  const relatedWords = candidates.slice(0, 2);
   const sentence = pickBestHsk1Sentence(word);
   return {
     type: 'teach',
     uid: `teach-${word.id}-${idx}`,
     word,
     chars,
-    relatedWords: Array.from(relatedMap.values()),
+    relatedWords,
     sentence,
     usageTip: buildUsageTip(word, sentence),
   };
@@ -463,6 +513,123 @@ function buildLessonQuestion(params: {
   return applyPinyinPolicy(fallback, pinyinPolicy);
 }
 
+export interface RetryVariantStepResult {
+  step: LessonExerciseStep;
+  angleLabel: string;
+}
+
+/**
+ * L-B : Génère une variante différente pour un mot raté en leçon,
+ * en alternant entre caractère caché (pinyin + audio), connexion hanzi<->pinyin
+ * et pinyin caché (lecture pure).
+ */
+export function buildRetryVariantStep(params: {
+  word: HskWord;
+  pool: HskWord[];
+  previousKinds: QuestionKind[];
+  previousPolicies: PinyinPolicy[];
+  forceHiddenPinyin?: boolean;
+  uidSuffix: string;
+}): RetryVariantStepResult {
+  const { word, pool, previousKinds, previousPolicies, forceHiddenPinyin = false, uidSuffix } = params;
+  const lastKind = previousKinds[previousKinds.length - 1];
+  const lastPolicy = previousPolicies[previousPolicies.length - 1];
+  const usedKindSet = new Set(previousKinds);
+
+  type AngleSpec = {
+    label: string;
+    policy: PinyinPolicy;
+    kinds: QuestionKind[];
+    injectPinyinOnlyPrompt?: boolean;
+  };
+
+  const angleHiddenPinyin: AngleSpec = {
+    label: 'Sans pinyin · Lecture pure',
+    policy: 'hidden',
+    kinds: ['hanzi-to-fr', 'fr-to-hanzi', 'usage-context', 'true-false'],
+  };
+  const angleHiddenHanzi: AngleSpec = {
+    label: 'Caractère caché · Pinyin & audio',
+    policy: 'visible',
+    kinds: ['audio-to-fr', 'audio-to-pinyin'],
+    injectPinyinOnlyPrompt: true,
+  };
+  const angleBridge: AngleSpec = {
+    label: 'Connexion Caractère ↔ Pinyin',
+    policy: 'hint',
+    kinds: ['hanzi-to-pinyin', 'tone-pick', 'char-build'],
+  };
+
+  let angleOrder: AngleSpec[];
+  if (forceHiddenPinyin) {
+    angleOrder = [angleHiddenPinyin, angleBridge, angleHiddenHanzi];
+  } else if (lastPolicy === 'hidden') {
+    angleOrder = [angleHiddenHanzi, angleBridge, angleHiddenPinyin];
+  } else if (lastPolicy === 'visible') {
+    angleOrder = [angleHiddenPinyin, angleBridge, angleHiddenHanzi];
+  } else {
+    angleOrder = [angleHiddenHanzi, angleHiddenPinyin, angleBridge];
+  }
+
+  for (const angle of angleOrder) {
+    const orderedKinds = [
+      ...angle.kinds.filter((k) => !usedKindSet.has(k)),
+      ...angle.kinds.filter((k) => usedKindSet.has(k) && k !== lastKind),
+    ];
+    for (const k of orderedKinds) {
+      let question = buildLessonQuestion({
+        uid: `lretry-${word.id}-${uidSuffix}-${k}`,
+        word,
+        preferredKinds: [k],
+        pool,
+        pinyinPolicy: angle.policy,
+      });
+      if (question.kind !== k) continue;
+      if (angle.injectPinyinOnlyPrompt && k === 'audio-to-fr') {
+        question = {
+          ...question,
+          promptTitle: 'Écoute et lis le pinyin pour retrouver le sens (caractère caché)',
+          promptSub: word.pinyin,
+        };
+      }
+      return {
+        angleLabel: angle.label,
+        step: {
+          type: 'exercise',
+          uid: `lesson-retry-${word.id}-${uidSuffix}`,
+          exerciseIndex: LESSON_EXERCISE_COUNT,
+          totalExercises: LESSON_EXERCISE_COUNT,
+          phase: angle.policy === 'hidden' ? 3 : angle.policy === 'hint' ? 2 : 1,
+          pinyinPolicy: angle.policy,
+          question,
+        },
+      };
+    }
+  }
+
+  const fallbackPolicy: PinyinPolicy = forceHiddenPinyin ? 'hidden' : 'visible';
+  const fallbackQ = buildLessonQuestion({
+    uid: `lretry-fb-${word.id}-${uidSuffix}`,
+    word,
+    preferredKinds: fallbackPolicy === 'hidden' ? ['fr-to-hanzi', 'hanzi-to-fr'] : ['audio-to-fr'],
+    pool,
+    pinyinPolicy: fallbackPolicy,
+  });
+  return {
+    angleLabel:
+      fallbackPolicy === 'hidden' ? 'Sans pinyin · Lecture pure' : 'Caractère caché · Pinyin & audio',
+    step: {
+      type: 'exercise',
+      uid: `lesson-retry-fb-${word.id}-${uidSuffix}`,
+      exerciseIndex: LESSON_EXERCISE_COUNT,
+      totalExercises: LESSON_EXERCISE_COUNT,
+      phase: fallbackPolicy === 'hidden' ? 3 : 1,
+      pinyinPolicy: fallbackPolicy,
+      question: fallbackQ,
+    },
+  };
+}
+
 export function generateHsk1Lesson(params: {
   progress: ProfileProgressState;
   unitId?: string;
@@ -484,7 +651,7 @@ export function generateHsk1Lesson(params: {
   const secondBatchTeach = teachWords.slice(2);
 
   firstBatchTeach.forEach((w, idx) => {
-    steps.push(buildTeachStep(w, idx));
+    steps.push(buildTeachStep(w, idx, params.progress));
   });
 
   const wordAt = (list: HskWord[], idx: number): HskWord =>
@@ -495,9 +662,13 @@ export function generateHsk1Lesson(params: {
     phase: LessonPhase,
     pinyinPolicy: PinyinPolicy,
     word: HskWord,
-    preferredKinds: QuestionKind[]
+    preferredKinds: QuestionKind[],
+    useErrorAxisBias = false
   ) => {
     exNum += 1;
+    const finalKinds = useErrorAxisBias
+      ? getPreferredKindsForErrorAxis(getErrorWeakestAxis(params.progress, word), preferredKinds)
+      : preferredKinds;
     steps.push({
       type: 'exercise',
       uid: `lesson-ex-${exNum}-${word.id}`,
@@ -508,7 +679,7 @@ export function generateHsk1Lesson(params: {
       question: buildLessonQuestion({
         uid: `lq-${exNum}-${word.id}`,
         word,
-        preferredKinds,
+        preferredKinds: finalKinds,
         pool: allLessonWords,
         pinyinPolicy,
       }),
@@ -524,14 +695,14 @@ export function generateHsk1Lesson(params: {
     [wordAt(targetWords, 0), ['hanzi-to-fr', 'true-false']],
   ];
   for (const [w, kinds] of phase1Plans) {
-    pushExercise(1, 'visible', w, kinds);
+    pushExercise(1, 'visible', w, kinds, false);
   }
 
   secondBatchTeach.forEach((w, idx) => {
-    steps.push(buildTeachStep(w, idx + firstBatchTeach.length));
+    steps.push(buildTeachStep(w, idx + firstBatchTeach.length, params.progress));
   });
 
-  // Phase 2 (Exos 6-10) : Contexte & Usage — Pinyin masqué avec bouton indice
+  // Phase 2 (Exos 6-10) : Contexte & Usage — Pinyin masqué avec bouton indice (L-A biaisé uniquement par les erreurs passées)
   const phase2Pool = targetWords.length > 0 ? targetWords : allLessonWords;
   const phase2Review = reviewWords.length > 0 ? reviewWords[0] : wordAt(phase2Pool, 2);
   const phase2Plans: Array<[HskWord, QuestionKind[]]> = [
@@ -542,10 +713,10 @@ export function generateHsk1Lesson(params: {
     [wordAt(phase2Pool, 2), ['sentence-cloze', 'true-false', 'usage-context']],
   ];
   for (const [w, kinds] of phase2Plans) {
-    pushExercise(2, 'hint', w, kinds);
+    pushExercise(2, 'hint', w, kinds, true);
   }
 
-  // Phase 3 (Exos 11-15) : Production active & Lecture sans pinyin
+  // Phase 3 (Exos 11-15) : Production active & Lecture sans pinyin (L-A biaisé uniquement par les erreurs passées)
   const mixPool = reviewWords.length > 0 ? [...targetWords, ...reviewWords] : allLessonWords;
   const phase3Plans: Array<[HskWord, QuestionKind[]]> = [
     [wordAt(mixPool, 0), ['sentence-order', 'fr-to-hanzi']],
@@ -555,7 +726,7 @@ export function generateHsk1Lesson(params: {
     [wordAt(mixPool, 0), ['pair-match', 'fr-to-hanzi']],
   ];
   for (const [w, kinds] of phase3Plans) {
-    pushExercise(3, 'hidden', w, kinds);
+    pushExercise(3, 'hidden', w, kinds, true);
   }
 
   return {

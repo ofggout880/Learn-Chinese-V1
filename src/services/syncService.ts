@@ -131,6 +131,41 @@ export function sanitizeProfileState(
         }
       }
 
+      if (typeof w.easeFactor === 'number' && Number.isFinite(w.easeFactor)) {
+        entry.easeFactor = Math.min(3.5, Math.max(1.3, Math.round(w.easeFactor * 100) / 100));
+      }
+      if (typeof w.confidenceScore === 'number' && Number.isFinite(w.confidenceScore)) {
+        entry.confidenceScore = Math.min(100, Math.max(0, Math.round(w.confidenceScore)));
+      }
+      if (typeof w.intervalDays === 'number' && Number.isFinite(w.intervalDays)) {
+        entry.intervalDays = Math.min(365, Math.max(0, Math.round(w.intervalDays * 100) / 100));
+      }
+      if (typeof w.lastErrorAxis === 'string' && SKILL_AXES.includes(w.lastErrorAxis as SkillAxis)) {
+        entry.lastErrorAxis = w.lastErrorAxis as SkillAxis;
+      }
+      if (typeof w.avgResponseMs === 'number' && Number.isFinite(w.avgResponseMs) && w.avgResponseMs >= 100) {
+        entry.avgResponseMs = Math.min(60_000, Math.round(w.avgResponseMs));
+      }
+      if (typeof w.lastResponseMs === 'number' && Number.isFinite(w.lastResponseMs) && w.lastResponseMs >= 100) {
+        entry.lastResponseMs = Math.min(60_000, Math.round(w.lastResponseMs));
+      }
+      if (
+        typeof w.relativeLatencyEma === 'number' &&
+        Number.isFinite(w.relativeLatencyEma) &&
+        w.relativeLatencyEma >= 0.1
+      ) {
+        entry.relativeLatencyEma = Math.min(5, Math.round(w.relativeLatencyEma * 1000) / 1000);
+      }
+      if (typeof w.validTimeCount === 'number' && w.validTimeCount > 0) {
+        entry.validTimeCount = clampNonNegInt(w.validTimeCount, 100_000);
+      }
+      if (typeof w.outlierTimeCount === 'number' && w.outlierTimeCount > 0) {
+        entry.outlierTimeCount = clampNonNegInt(w.outlierTimeCount, 100_000);
+      }
+      if (typeof w.hintCount === 'number' && w.hintCount > 0) {
+        entry.hintCount = clampNonNegInt(w.hintCount, 100_000);
+      }
+
       safeWords[String(numId)] = entry;
     }
   }
@@ -234,6 +269,12 @@ export function areProfileStatesEqual(a: ProfileProgressState, b: ProfileProgres
       (aw.nextReviewAt || 0) !== (bw.nextReviewAt || 0) ||
       (aw.lastErrorAt || 0) !== (bw.lastErrorAt || 0) ||
       (aw.resolvedErrorAt || 0) !== (bw.resolvedErrorAt || 0) ||
+      aw.lastErrorAxis !== bw.lastErrorAxis ||
+      (aw.confidenceScore ?? -1) !== (bw.confidenceScore ?? -1) ||
+      (aw.avgResponseMs ?? 0) !== (bw.avgResponseMs ?? 0) ||
+      (aw.validTimeCount ?? 0) !== (bw.validTimeCount ?? 0) ||
+      (aw.outlierTimeCount ?? 0) !== (bw.outlierTimeCount ?? 0) ||
+      (aw.hintCount ?? 0) !== (bw.hintCount ?? 0) ||
       Boolean(aw.manual) !== Boolean(bw.manual) ||
       !areWordSkillsEqual(aw.skills, bw.skills) ||
       JSON.stringify(aw.recentKinds || []) !== JSON.stringify(bw.recentKinds || [])

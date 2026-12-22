@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ExampleSentenceBlock } from '../components/ExampleSentenceBlock';
 import { audioPlayer } from '../services/audioPlayer';
 import { getCharGlossaryEntry, getOutOfLevelChars } from '../services/charGlossary';
+import { evaluateResponseTiming } from '../services/adaptiveLearner';
 import {
   CATEGORIES,
   HSK_UNITS,
@@ -36,14 +37,25 @@ import {
   type QuizSource,
   type SelectableExerciseId,
 } from '../services/quizGenerator';
-import type { HskLevel, MasteryStatus, ProfileProgressState } from '../types/learning';
+import type {
+  AttemptTelemetryInput,
+  HskLevel,
+  MasteryStatus,
+  ProfileProgressState,
+  ResponseTimingCategory,
+} from '../types/learning';
 
 interface ExercisesViewProps {
   progress: ProfileProgressState;
   pendingRequest: { source: QuizSource; format: QuizFormatFilter } | null;
   onConsumePendingRequest: () => void;
   onSessionActiveChange?: (active: boolean) => void;
-  onAnswerWord: (wordId: number, isCorrect: boolean, kind?: string) => { prevStatus: MasteryStatus; nextStatus: MasteryStatus };
+  onAnswerWord: (
+    wordId: number,
+    isCorrect: boolean,
+    kind?: string,
+    telemetry?: AttemptTelemetryInput
+  ) => { prevStatus: MasteryStatus; nextStatus: MasteryStatus };
   onCompleteSession: () => void;
   onOpenNotes: (noteId?: string | null) => void;
   onSaveNote: (input: {
@@ -61,6 +73,8 @@ interface SessionOutcome {
   isCorrect: boolean;
   prevStatus: MasteryStatus;
   nextStatus: MasteryStatus;
+  timingCategory?: ResponseTimingCategory;
+  activeMs?: number;
 }
 
 const STATUS_NAMES: Record<MasteryStatus, string> = {
@@ -122,7 +136,7 @@ export function ExercisesView({
   onOpenNotes,
   onSaveNote,
 }: ExercisesViewProps) {
-  const [sourceMode, setSourceMode] = useState<'unit' | 'level' | 'due' | 'errors' | 'review'>('level');
+  const [sourceMode, setSourceMode] = useState<'unit' | 'level' | 'due' | 'errors' | 'review' | 'adaptive'>('level');
   const [unitLevel, setUnitLevel] = useState<HskLevel>(1);
   const [selectedUnitId, setSelectedUnitId] = useState<string>(HSK_UNITS[0].id);
   const [interleaveUnit, setInterleaveUnit] = useState(false);
@@ -162,6 +176,26 @@ export function ExercisesView({
   const [showPromptPinyin, setShowPromptPinyin] = useState(false);
   const [formatsExpanded, setFormatsExpanded] = useState(false);
 
+  const timerRef = useRef<{
+    rawStartMs: number;
+    activeAccumMs: number;
+    activeSinceMs: number | null;
+    wasInterrupted: boolean;
+    interruptionCount: number;
+    usedHint: boolean;
+    audioReplays: number;
+    hesitationActions: number;
+  }>({
+    rawStartMs: Date.now(),
+    activeAccumMs: 0,
+    activeSinceMs: Date.now(),
+    wasInterrupted: false,
+    interruptionCount: 0,
+    usedHint: false,
+    audioReplays: 0,
+    hesitationActions: 0,
+  });
+
   const isSessionActive = questions.length > 0 && qIndex < questions.length;
   useEffect(() => {
     onSessionActiveChange?.(isSessionActive);
@@ -170,6 +204,54 @@ export function ExercisesView({
   useEffect(() => {
     return () => onSessionActiveChange?.(false);
   }, [onSessionActiveChange]);
+
+  useEffect(() => {
+    if (!isSessionActive) return;
+    const now = Date.now();
+    const isVisible = typeof document === 'undefined' ? true : !document.hidden;
+    timerRef.current = {
+      rawStartMs: now,
+      activeAccumMs: 0,
+      activeSinceMs: isVisible ? now : null,
+      wasInterrupted: !isVisible,
+      interruptionCount: 0,
+      usedHint: false,
+      audioReplays: 0,
+      hesitationActions: 0,
+    };
+
+    const pauseTimer = () => {
+      const t = timerRef.current;
+      if (t.activeSinceMs !== null) {
+        t.activeAccumMs += Math.max(0, Date.now() - t.activeSinceMs);
+        t.activeSinceMs = null;
+      }
+      t.wasInterrupted = true;
+      t.interruptionCount += 1;
+    };
+
+    const resumeTimer = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const t = timerRef.current;
+      if (t.activeSinceMs === null) {
+        t.activeSinceMs = Date.now();
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) pauseTimer();
+      else resumeTimer();
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', pauseTimer);
+    window.addEventListener('focus', resumeTimer);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', pauseTimer);
+      window.removeEventListener('focus', resumeTimer);
+    };
+  }, [isSessionActive, qIndex, questions]);
 
   useEffect(() => {
     return audioPlayer.subscribe(setPlayingPath);
@@ -387,6 +469,7 @@ export function ExercisesView({
     }
     if (sourceMode === 'due') return { type: 'due' };
     if (sourceMode === 'errors') return { type: 'errors' };
+    if (sourceMode === 'adaptive') return { type: 'adaptive' };
     return { type: 'review' };
   }, [sourceMode, activeUnitMeta.id, activeUnitMeta.order, interleaveUnit, selectedLevel, selectedThemeIds]);
 
@@ -412,10 +495,40 @@ export function ExercisesView({
 
   const finalizeQuestionAnswer = (ok: boolean, audioText?: string) => {
     if (!currentQuestion) return;
+    const t = timerRef.current;
+    const now = Date.now();
+    const activeMs =
+      t.activeAccumMs + (t.activeSinceMs !== null ? Math.max(0, now - t.activeSinceMs) : 0);
+    const telemetry: AttemptTelemetryInput = {
+      activeResponseMs: activeMs,
+      rawElapsedMs: Math.max(0, now - t.rawStartMs),
+      wasInterrupted: t.wasInterrupted,
+      interruptionCount: t.interruptionCount,
+      usedHint: t.usedHint,
+      audioReplays: t.audioReplays,
+      hesitationActions: t.hesitationActions,
+    };
+    const timing = evaluateResponseTiming(currentQuestion.kind, telemetry);
+
     setAnsweredCorrect(ok);
-    const { prevStatus, nextStatus } = onAnswerWord(currentQuestion.word.id, ok, currentQuestion.kind);
+    const { prevStatus, nextStatus } = onAnswerWord(
+      currentQuestion.word.id,
+      ok,
+      currentQuestion.kind,
+      telemetry
+    );
     setStatusShift({ prev: prevStatus, next: nextStatus });
-    setOutcomes((prev) => [...prev, { question: currentQuestion, isCorrect: ok, prevStatus, nextStatus }]);
+    setOutcomes((prev) => [
+      ...prev,
+      {
+        question: currentQuestion,
+        isCorrect: ok,
+        prevStatus,
+        nextStatus,
+        timingCategory: timing.category,
+        activeMs: timing.isTimeValid ? timing.activeMs : undefined,
+      },
+    ]);
     if (currentQuestion.audioPath) {
       audioPlayer.play(currentQuestion.audioPath, audioText ?? currentQuestion.word.hanzi);
     }
@@ -599,7 +712,9 @@ export function ExercisesView({
                   ? activeSource.level === 'all'
                     ? 'HSK 1 à 3'
                     : `HSK ${activeSource.level}`
-                  : 'Mes acquis'
+                  : activeSource.type === 'adaptive'
+                    ? 'Parcours personnalisé (IA)'
+                    : 'Mes acquis'
       : null;
 
     const activeTextsForGlossary =
@@ -712,7 +827,12 @@ export function ExercisesView({
                     type="button"
                     className="btn btn-sm"
                     aria-expanded={showPromptPinyin}
-                    onClick={() => setShowPromptPinyin((v) => !v)}
+                    onClick={() => {
+                      if (!showPromptPinyin) {
+                        timerRef.current.usedHint = true;
+                      }
+                      setShowPromptPinyin((v) => !v);
+                    }}
                   >
                     {showPromptPinyin ? <EyeOff size={14} /> : <Eye size={14} />}
                     <span>{showPromptPinyin ? 'Masquer le pinyin' : 'Afficher le pinyin'}</span>
@@ -750,7 +870,10 @@ export function ExercisesView({
               <button
                 type="button"
                 className={`icon-audio-btn ${playingPath === currentQuestion.audioPath ? 'is-playing' : ''}`}
-                onClick={() => audioPlayer.play(currentQuestion.audioPath!, currentQuestion.word.hanzi)}
+                onClick={() => {
+                  timerRef.current.audioReplays += 1;
+                  audioPlayer.play(currentQuestion.audioPath!, currentQuestion.word.hanzi);
+                }}
               >
                 <Volume2 size={16} />
                 <span>Écouter la piste MP3</span>
@@ -1314,6 +1437,16 @@ export function ExercisesView({
               }}
             >
               Mes acquis
+            </button>
+            <button
+              type="button"
+              className={`seg-btn ${sourceMode === 'adaptive' ? 'is-active' : ''}`}
+              onClick={() => {
+                setSourceMode('adaptive');
+                if (lengthMode === 'unit-all') setLengthMode('10');
+              }}
+            >
+              Parcours IA
             </button>
           </div>
         </div>

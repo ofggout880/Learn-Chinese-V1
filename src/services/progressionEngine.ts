@@ -1,4 +1,5 @@
 import type {
+  AttemptTelemetryInput,
   CharOverride,
   HskChar,
   HskLevel,
@@ -11,6 +12,7 @@ import type {
   StudyNoteCard,
   WordProgress,
 } from '../types/learning';
+import { evaluateResponseTiming } from './adaptiveLearner';
 import { SKILL_AXES, getSkillForKind } from './skillAxes';
 
 export function createEmptyProfileState(profileId: ProfileId): ProfileProgressState {
@@ -241,18 +243,58 @@ export function computeNextReviewIntervalMs(streak: number, easeFactor?: number)
  *   - easeFactor pénalisé (-0.2, min 1.3), wrong + 1, lastErrorAt = now
  *   - Vert (3) redescend doucement en Orange (2)
  */
+export interface RecordAnswerOptions {
+  capAtLearning?: boolean;
+  telemetry?: AttemptTelemetryInput;
+}
+
 export function recordExerciseAnswer(
   state: ProfileProgressState,
   wordId: number,
   isCorrect: boolean,
   now = Date.now(),
   kind?: string,
-  options?: { capAtLearning?: boolean }
+  telemetryOrOptions?: AttemptTelemetryInput | RecordAnswerOptions,
+  extraOptions?: { capAtLearning?: boolean }
 ): { nextState: ProfileProgressState; prevStatus: MasteryStatus; nextStatus: MasteryStatus } {
+  const isTelemetryArg =
+    Boolean(telemetryOrOptions) &&
+    typeof telemetryOrOptions === 'object' &&
+    'activeResponseMs' in telemetryOrOptions;
+  const telemetry: AttemptTelemetryInput | undefined = isTelemetryArg
+    ? (telemetryOrOptions as AttemptTelemetryInput)
+    : (telemetryOrOptions as RecordAnswerOptions | undefined)?.telemetry;
+  const options: { capAtLearning?: boolean } | undefined = isTelemetryArg
+    ? extraOptions
+    : (telemetryOrOptions as RecordAnswerOptions | undefined);
+
   const key = String(wordId);
   const prev = getWordProgress(state, wordId);
   const prevStatus = prev.status;
   const prevEase = prev.easeFactor ?? 2.5;
+  const timing = telemetry ? evaluateResponseTiming(kind, telemetry) : null;
+
+  const telemetryPatch: Partial<WordProgress> = {};
+  if (timing) {
+    if (timing.isTimeValid) {
+      const prevValid = prev.validTimeCount ?? 0;
+      telemetryPatch.lastResponseMs = timing.activeMs;
+      telemetryPatch.avgResponseMs =
+        prevValid > 0 && prev.avgResponseMs
+          ? Math.round(prev.avgResponseMs * 0.7 + timing.activeMs * 0.3)
+          : timing.activeMs;
+      telemetryPatch.relativeLatencyEma =
+        prevValid > 0 && typeof prev.relativeLatencyEma === 'number'
+          ? Math.round((prev.relativeLatencyEma * 0.7 + timing.relativeLatency * 0.3) * 1000) / 1000
+          : Math.round(timing.relativeLatency * 1000) / 1000;
+      telemetryPatch.validTimeCount = prevValid + 1;
+    } else if (timing.category === 'distracted_outlier') {
+      telemetryPatch.outlierTimeCount = (prev.outlierTimeCount ?? 0) + 1;
+    }
+  }
+  if (telemetry && (telemetry.usedHint || telemetry.audioReplays >= 2)) {
+    telemetryPatch.hintCount = (prev.hintCount ?? 0) + 1;
+  }
 
   const axis = kind ? getSkillForKind(kind) : null;
   let nextSkills: Partial<Record<SkillAxis, SkillStat>> | undefined = prev.skills;
@@ -278,8 +320,11 @@ export function recordExerciseAnswer(
     const nextWrong = prev.wrong;
     const totalAttempts = nextCorrect + nextWrong;
     const ratio = totalAttempts > 0 ? nextCorrect / totalAttempts : 1;
+    const hasEffort = Boolean(telemetry?.usedHint) || timing?.category === 'hesitant';
     const nextEase = prev.easeFactor
-      ? Math.min(3.2, Math.round((prevEase + 0.1) * 100) / 100)
+      ? hasEffort
+        ? prevEase
+        : Math.min(3.2, Math.round((prevEase + 0.1) * 100) / 100)
       : 2.5;
 
     // Score de confiance AlgoBoost (0-100) combinant ratio historique (60%) et streak (40%)
@@ -333,6 +378,7 @@ export function recordExerciseAnswer(
       easeFactor: nextEase,
       confidenceScore,
       intervalDays,
+      ...telemetryPatch,
       ...(nextSkills ? { skills: nextSkills } : {}),
       ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),
     };
@@ -365,6 +411,7 @@ export function recordExerciseAnswer(
       easeFactor: nextEase,
       confidenceScore,
       intervalDays: 0,
+      ...telemetryPatch,
       ...(axis ? { lastErrorAxis: axis } : {}),
       ...(nextSkills ? { skills: nextSkills } : {}),
       ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),

@@ -4,7 +4,8 @@ import { QuickMenuDrawer } from './components/QuickMenuDrawer';
 import { StudyNotesDrawer } from './components/StudyNotesDrawer';
 import { SupabaseSyncModal } from './components/SupabaseSyncModal';
 import { WordDetailModal, type DetailTarget } from './components/WordDetailModal';
-import { wordsById } from './services/hskCatalog';
+import { HSK_WORDS, wordsById } from './services/hskCatalog';
+import { recordAndTrainAdaptiveModel } from './services/adaptiveLearner';
 import {
   deleteStudyNote,
   getActiveErrorWordIds,
@@ -33,6 +34,7 @@ import {
 } from './services/syncService';
 import type {
   AppTab,
+  AttemptTelemetryInput,
   HskChar,
   MasteryStatus,
   ProfileId,
@@ -342,6 +344,16 @@ export function App() {
             }
             onAnswerWord={(wordId, isCorrect, kind, capAtLearning) => {
               let shift = { prevStatus: 0 as MasteryStatus, nextStatus: 0 as MasteryStatus };
+              const word = wordsById.get(wordId);
+              recordAndTrainAdaptiveModel(
+                activeProfile,
+                word,
+                isCorrect,
+                kind,
+                undefined,
+                storeRef.current[activeProfile],
+                HSK_WORDS
+              );
               updateCurrentProfile((prev) => {
                 const res = recordExerciseAnswer(prev, wordId, isCorrect, Date.now(), kind, {
                   capAtLearning,
@@ -383,10 +395,20 @@ export function App() {
             pendingRequest={pendingQuiz}
             onConsumePendingRequest={() => setPendingQuiz(null)}
             onSessionActiveChange={setQuizFocusActive}
-            onAnswerWord={(wordId, isCorrect, kind) => {
+            onAnswerWord={(wordId, isCorrect, kind, telemetry?: AttemptTelemetryInput) => {
               let shift = { prevStatus: 0 as MasteryStatus, nextStatus: 0 as MasteryStatus };
+              const word = wordsById.get(wordId);
+              recordAndTrainAdaptiveModel(
+                activeProfile,
+                word,
+                isCorrect,
+                kind,
+                telemetry,
+                storeRef.current[activeProfile],
+                HSK_WORDS
+              );
               updateCurrentProfile((prev) => {
-                const res = recordExerciseAnswer(prev, wordId, isCorrect, Date.now(), kind);
+                const res = recordExerciseAnswer(prev, wordId, isCorrect, Date.now(), kind, telemetry);
                 shift = { prevStatus: res.prevStatus, nextStatus: res.nextStatus };
                 return res.nextState;
               });
