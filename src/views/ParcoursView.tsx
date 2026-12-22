@@ -41,6 +41,32 @@ export function getUnitSeriesInfo(unit: HskUnit): {
   };
 }
 
+export function getUnitCheckpointInfo(unit: HskUnit): {
+  levelUnits: HskUnit[];
+  lessonNumber: number;
+  last5UnitIds: string[];
+  last5Range: string;
+  last10UnitIds: string[] | null;
+  last10Range: string | null;
+} | null {
+  const levelUnits = HSK_UNITS.filter((u) => u.level === unit.level);
+  const idx = levelUnits.findIndex((u) => u.id === unit.id);
+  if (idx < 0) return null;
+  const lessonNumber = idx + 1;
+  if (lessonNumber % 5 !== 0) return null;
+
+  const start5 = Math.max(0, lessonNumber - 5);
+  const last5UnitIds = levelUnits.slice(start5, lessonNumber).map((u) => u.id);
+  const last5Range = `${start5 + 1}–${lessonNumber}`;
+
+  const has10 = lessonNumber >= 10 && lessonNumber % 10 === 0;
+  const start10 = has10 ? lessonNumber - 10 : 0;
+  const last10UnitIds = has10 ? levelUnits.slice(start10, lessonNumber).map((u) => u.id) : null;
+  const last10Range = has10 ? `${start10 + 1}–${lessonNumber}` : null;
+
+  return { levelUnits, lessonNumber, last5UnitIds, last5Range, last10UnitIds, last10Range };
+}
+
 interface ParcoursViewProps {
   progress: ProfileProgressState;
   onDiscoverWord: (wordId: number) => void;
@@ -113,6 +139,7 @@ export function ParcoursView({
     const cat = categoriesById.get(currentWord.categoryId);
     const palierCode = getUnitPalierCode(activeUnit);
     const seriesInfo = getUnitSeriesInfo(activeUnit);
+    const checkpointInfo = getUnitCheckpointInfo(activeUnit);
 
     const handleAddWordToNote = () => {
       const existing = activeNotes.find((n) => n.categoryId === currentWord.categoryId);
@@ -376,6 +403,54 @@ export function ParcoursView({
               </button>
             </div>
           )}
+
+          {checkpointInfo && (
+            <div className="divider-band level-row-head">
+              <span className="page-desc">
+                Jalon atteint — Leçon {checkpointInfo.lessonNumber} (HSK {activeUnit.level})
+              </span>
+              <div className="toolbar-row" style={{ marginBottom: 0 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() =>
+                    onLaunchQuiz(
+                      {
+                        type: 'checkpoint',
+                        level: activeUnit.level,
+                        unitIds: checkpointInfo.last5UnitIds,
+                        label: `Quiz bilan HSK ${activeUnit.level} (leçons ${checkpointInfo.last5Range})`,
+                      },
+                      'mix'
+                    )
+                  }
+                >
+                  <Play size={14} />
+                  <span>Quiz leçons {checkpointInfo.last5Range}</span>
+                </button>
+                {checkpointInfo.last10UnitIds && checkpointInfo.last10Range && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() =>
+                      onLaunchQuiz(
+                        {
+                          type: 'checkpoint',
+                          level: activeUnit.level,
+                          unitIds: checkpointInfo.last10UnitIds!,
+                          label: `Grand bilan HSK ${activeUnit.level} (leçons ${checkpointInfo.last10Range})`,
+                        },
+                        'mix'
+                      )
+                    }
+                  >
+                    <Play size={14} />
+                    <span>Bilan {checkpointInfo.last10Range}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </article>
 
         <section className="surface-panel section-gap" aria-label="Tous les mots de ce palier">
@@ -476,7 +551,7 @@ export function ParcoursView({
       </div>
 
       <div className="units-tiles-mobile mobile-only" aria-label="Grille rapide des paliers">
-        {units.map((unit) => {
+        {units.flatMap((unit, idx) => {
           const words = getWordsForUnit(unit.id);
           const counts = countWordStatuses(words, progress);
           const ratio = words.length ? counts[3] / words.length : 0;
@@ -485,8 +560,9 @@ export function ParcoursView({
           const isMastered = words.length > 0 && counts[3] === words.length;
           const hasKnown = counts[3] > 0;
           const isStarted = counts[1] + counts[2] > 0;
+          const checkpoint = selectedCategory === 'all' ? getUnitCheckpointInfo(unit) : null;
 
-          return (
+          const items = [
             <button
               key={unit.id}
               type="button"
@@ -510,20 +586,55 @@ export function ParcoursView({
                   <span className="meter-fill" style={{ transform: `scaleX(${ratio})` }} />
                 </span>
               </span>
-            </button>
-          );
+            </button>,
+          ];
+
+          if (checkpoint && idx >= 4) {
+            items.push(
+              <button
+                key={`checkpoint-m-${unit.id}`}
+                type="button"
+                className="unit-tile-btn is-checkpoint"
+                aria-label={`Quiz bilan HSK ${unit.level} leçons ${checkpoint.last5Range}`}
+                onClick={() =>
+                  onLaunchQuiz(
+                    {
+                      type: 'checkpoint',
+                      level: unit.level,
+                      unitIds: checkpoint.last5UnitIds,
+                      label: `Quiz bilan HSK ${unit.level} (leçons ${checkpoint.last5Range})`,
+                    },
+                    'mix'
+                  )
+                }
+              >
+                <span className="unit-tile-top">
+                  <span className="unit-tile-lvl">QUIZ</span>
+                  <span className="unit-tile-code">L{checkpoint.last5Range}</span>
+                </span>
+                <strong className="unit-tile-cat">Bilan 5 leçons</strong>
+                <span className="unit-tile-bottom">
+                  <Play size={13} />
+                  <span>Lancer</span>
+                </span>
+              </button>
+            );
+          }
+
+          return items;
         })}
       </div>
 
       <div className="units-grid desktop-only">
-        {units.map((unit) => {
+        {units.flatMap((unit) => {
           const words = getWordsForUnit(unit.id);
           const counts = countWordStatuses(words, progress);
           const ratio = words.length ? counts[3] / words.length : 0;
           const cat = categoriesById.get(unit.categoryId);
           const seriesInfo = getUnitSeriesInfo(unit);
+          const checkpoint = selectedCategory === 'all' ? getUnitCheckpointInfo(unit) : null;
 
-          return (
+          const cards = [
             <article key={unit.id} className="unit-card">
               <div>
                 <div className="level-row-head">
@@ -590,8 +701,72 @@ export function ParcoursView({
                   )}
                 </div>
               </div>
-            </article>
-          );
+            </article>,
+          ];
+
+          if (checkpoint) {
+            cards.push(
+              <article key={`checkpoint-d-${unit.id}`} className="unit-card unit-card-checkpoint">
+                <div>
+                  <div className="level-row-head">
+                    <span className="status-badge status-2">Quiz bilan · HSK {unit.level}</span>
+                    <span className="unit-meta tabular-num">
+                      Leçons {checkpoint.last5Range}
+                    </span>
+                  </div>
+                  <h2 className="unit-title" style={{ marginTop: 8 }}>
+                    Révision des 5 dernières leçons
+                  </h2>
+                  <p className="unit-meta">
+                    Teste tous les mots vus entre la leçon {checkpoint.last5Range.replace('–', ' et la leçon ')}.
+                  </p>
+                </div>
+
+                <div className="toolbar-row" style={{ marginBottom: 0 }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() =>
+                      onLaunchQuiz(
+                        {
+                          type: 'checkpoint',
+                          level: unit.level,
+                          unitIds: checkpoint.last5UnitIds,
+                          label: `Quiz bilan HSK ${unit.level} (leçons ${checkpoint.last5Range})`,
+                        },
+                        'mix'
+                      )
+                    }
+                  >
+                    <Play size={14} />
+                    <span>Quiz leçons {checkpoint.last5Range}</span>
+                  </button>
+                  {checkpoint.last10UnitIds && checkpoint.last10Range && (
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        onLaunchQuiz(
+                          {
+                            type: 'checkpoint',
+                            level: unit.level,
+                            unitIds: checkpoint.last10UnitIds!,
+                            label: `Grand bilan HSK ${unit.level} (leçons ${checkpoint.last10Range})`,
+                          },
+                          'mix'
+                        )
+                      }
+                    >
+                      <Play size={14} />
+                      <span>Bilan 10 leçons ({checkpoint.last10Range})</span>
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          }
+
+          return cards;
         })}
       </div>
     </div>

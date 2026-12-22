@@ -97,6 +97,7 @@ export function LessonView({
   const [selectedLeftId, setSelectedLeftId] = useState<number | null>(null);
   const [matchedIds, setMatchedIds] = useState<number[]>([]);
   const [pairMistakes, setPairMistakes] = useState(0);
+  const [pairMistakeWordIds, setPairMistakeWordIds] = useState<number[]>([]);
   const [mismatchPair, setMismatchPair] = useState<[number, number] | null>(null);
 
   const mismatchTimerRef = useRef<number | null>(null);
@@ -117,6 +118,7 @@ export function LessonView({
     setSelectedLeftId(null);
     setMatchedIds([]);
     setPairMistakes(0);
+    setPairMistakeWordIds([]);
     setMismatchPair(null);
     if (mismatchTimerRef.current !== null) {
       window.clearTimeout(mismatchTimerRef.current);
@@ -311,10 +313,19 @@ export function LessonView({
       setSelectedLeftId(null);
       const totalPairs = currentStep.question.matchPairs.leftOrder.length;
       if (nextMatched.length === totalPairs) {
+        if (!activeRetry && lesson) {
+          for (const pairItem of currentStep.question.matchPairs.leftOrder) {
+            if (pairItem.wordId === currentStep.question.word.id) continue;
+            const hadMistake = pairMistakeWordIds.includes(pairItem.wordId);
+            const cap = lesson.startedUnseenIds.has(pairItem.wordId);
+            onAnswerWord(pairItem.wordId, !hadMistake, currentStep.question.kind, cap);
+          }
+        }
         finalizeExercise(pairMistakes === 0);
       }
     } else {
       setPairMistakes((m) => m + 1);
+      setPairMistakeWordIds((prev) => (prev.includes(leftId) ? prev : [...prev, leftId]));
       setMismatchPair([leftId, rightId]);
       setSelectedLeftId(null);
       mismatchTimerRef.current = window.setTimeout(() => {
@@ -986,6 +997,7 @@ export function LessonView({
                         const isMatched = matchedIds.includes(item.wordId);
                         const isSelected = selectedLeftId === item.wordId;
                         const isMismatch = mismatchPair?.[0] === item.wordId;
+                        const isPlaying = playingPath === item.audio;
                         return (
                           <button
                             key={item.wordId}
@@ -993,10 +1005,20 @@ export function LessonView({
                             disabled={isMatched || answeredCorrect !== null}
                             className={`pair-match-btn is-hanzi ${isMatched ? 'is-matched' : ''} ${
                               isSelected ? 'is-selected' : ''
-                            } ${isMismatch ? 'is-mismatch' : ''}`}
-                            onClick={() => setSelectedLeftId(item.wordId)}
+                            } ${isMismatch ? 'is-mismatch' : ''} ${isPlaying ? 'is-playing' : ''}`}
+                            onClick={() => {
+                              if (isMatched || answeredCorrect !== null) return;
+                              if (item.audio) {
+                                void audioPlayer.play(item.audio, item.hanzi);
+                              }
+                              setSelectedLeftId(item.wordId);
+                            }}
                           >
-                            <span>{item.hanzi}</span>
+                            <span className="pair-match-hanzi-row">
+                              <span>{item.hanzi}</span>
+                              <Volume2 size={14} aria-hidden="true" className="pair-match-audio-icon" />
+                            </span>
+                            {isMatched && <span className="pair-match-sub">{item.pinyin}</span>}
                           </button>
                         );
                       })}

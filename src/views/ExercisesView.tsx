@@ -152,6 +152,7 @@ export function ExercisesView({
   const [matchedIds, setMatchedIds] = useState<number[]>([]);
   const [mismatchPair, setMismatchPair] = useState<{ leftId: number; rightId: number } | null>(null);
   const [matchMistakes, setMatchMistakes] = useState(0);
+  const [pairMistakeWordIds, setPairMistakeWordIds] = useState<number[]>([]);
   const mismatchTimerRef = useRef<number | null>(null);
   const [answeredCorrect, setAnsweredCorrect] = useState<boolean | null>(null);
   const [statusShift, setStatusShift] = useState<{ prev: MasteryStatus; next: MasteryStatus } | null>(null);
@@ -195,6 +196,7 @@ export function ExercisesView({
     setMatchedIds([]);
     setMismatchPair(null);
     setMatchMistakes(0);
+    setPairMistakeWordIds([]);
     setAnsweredCorrect(null);
     setStatusShift(null);
   };
@@ -247,6 +249,10 @@ export function ExercisesView({
         setSelectedUnitId(source.unitId);
       }
       setLengthMode('unit-all');
+    } else if (source.type === 'checkpoint') {
+      setSourceMode('level');
+      setSelectedLevel(source.level);
+      if (lengthMode === 'unit-all') setLengthMode('20');
     } else if (source.type === 'series') {
       setSourceMode('level');
       setSelectedLevel(source.level);
@@ -310,6 +316,8 @@ export function ExercisesView({
       } else {
         autoCount = compatible.length;
       }
+    } else if (source.type === 'checkpoint') {
+      autoCount = Math.min(compatible.length, Math.max(15, Math.min(25, source.unitIds.length * 3)));
     } else if (source.type === 'series') {
       autoCount = Math.min(compatible.length, 30);
     } else if (source.type === 'due' || source.type === 'errors') {
@@ -460,10 +468,16 @@ export function ExercisesView({
       }
 
       if (nextMatched.length === currentQuestion.matchPairs.leftOrder.length) {
+        for (const pairItem of currentQuestion.matchPairs.leftOrder) {
+          if (pairItem.wordId === currentQuestion.word.id) continue;
+          const hadMistake = pairMistakeWordIds.includes(pairItem.wordId);
+          onAnswerWord(pairItem.wordId, !hadMistake, currentQuestion.kind);
+        }
         finalizeQuestionAnswer(matchMistakes === 0);
       }
     } else {
       setMatchMistakes((m) => m + 1);
+      setPairMistakeWordIds((prev) => (prev.includes(leftId) ? prev : [...prev, leftId]));
       setSelectedLeftId(null);
       setSelectedRightId(null);
       setMismatchPair({ leftId, rightId });
@@ -571,7 +585,9 @@ export function ExercisesView({
     const activeSourceLabel = activeSource
       ? activeSource.type === 'unit'
         ? `${unitsById.get(activeSource.unitId)?.title || 'Palier'}${activeSource.interleave ? ' + rappel' : ''}`
-        : activeSource.type === 'series'
+        : activeSource.type === 'checkpoint'
+          ? activeSource.label
+          : activeSource.type === 'series'
           ? `Série ${categoriesById.get(activeSource.categoryId)?.short || activeSource.categoryId} (HSK ${activeSource.level})`
           : activeSource.type === 'due'
             ? 'À réviser (SRS)'
@@ -959,6 +975,7 @@ export function ExercisesView({
                     const isMatched = matchedIds.includes(item.wordId);
                     const isSelected = selectedLeftId === item.wordId;
                     const isMismatch = mismatchPair?.leftId === item.wordId;
+                    const isPlaying = playingPath === item.audio;
                     const stateClass = isMatched
                       ? 'is-matched'
                       : isMismatch
@@ -970,7 +987,7 @@ export function ExercisesView({
                       <button
                         key={`left-${item.wordId}`}
                         type="button"
-                        className={`pair-match-btn is-hanzi ${stateClass}`}
+                        className={`pair-match-btn is-hanzi ${stateClass} ${isPlaying ? 'is-playing' : ''}`}
                         disabled={isMatched || answeredCorrect !== null}
                         aria-pressed={isSelected}
                         onClick={() => {
@@ -978,13 +995,22 @@ export function ExercisesView({
                           if (selectedLeftId === item.wordId) {
                             setSelectedLeftId(null);
                           } else if (selectedRightId !== null) {
+                            if (item.audio) {
+                              audioPlayer.play(item.audio, item.hanzi);
+                            }
                             resolvePairAttempt(item.wordId, selectedRightId);
                           } else {
+                            if (item.audio) {
+                              audioPlayer.play(item.audio, item.hanzi);
+                            }
                             setSelectedLeftId(item.wordId);
                           }
                         }}
                       >
-                        <span>{item.hanzi}</span>
+                        <span className="pair-match-hanzi-row">
+                          <span>{item.hanzi}</span>
+                          <Volume2 size={14} aria-hidden="true" className="pair-match-audio-icon" />
+                        </span>
                         {isMatched && <span className="pair-match-sub">{item.pinyin}</span>}
                       </button>
                     );

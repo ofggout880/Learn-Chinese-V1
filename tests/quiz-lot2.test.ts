@@ -1,7 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { audioPlayer } from '../src/services/audioPlayer';
 import {
+  HSK_UNITS,
   HSK_WORDS,
   sentencesById,
   sentencesByWordId,
@@ -124,17 +126,23 @@ describe('Lot 2 — Nouveaux formats d’exercices', () => {
     expect(leftBtns).toHaveLength(4);
     expect(rightBtns).toHaveLength(4);
 
+    const playSpy = vi.spyOn(audioPlayer, 'play').mockResolvedValue();
     const rightTexts = rightBtns.map((b) => b.textContent || '');
     for (const lb of leftBtns) {
       const hz = lb.textContent || '';
       const matchedWord = HSK_WORDS.find((w) => w.hanzi === hz && rightTexts.includes(w.fr))!;
       const rb = rightBtns.find((b) => b.textContent === matchedWord.fr)!;
       fireEvent.click(lb);
+      expect(playSpy).toHaveBeenCalledWith(matchedWord.audio, matchedWord.hanzi);
       fireEvent.click(rb);
     }
-    expect(onAnswerClean).toHaveBeenCalledTimes(1);
-    expect(onAnswerClean.mock.calls[0][1]).toBe(true);
-    expect(onAnswerClean.mock.calls[0][2]).toBe('pair-match');
+    playSpy.mockRestore();
+    // Les 4 mots de la paire sont crédités (issue #11)
+    expect(onAnswerClean).toHaveBeenCalledTimes(4);
+    for (const call of onAnswerClean.mock.calls) {
+      expect(call[1]).toBe(true);
+      expect(call[2]).toBe('pair-match');
+    }
     view1.unmount();
 
     // UI avec 1 erreur préalable
@@ -161,9 +169,34 @@ describe('Lot 2 — Nouveaux formats d’exercices', () => {
       fireEvent.click(lb);
       fireEvent.click(rb);
     }
-    expect(onAnswerWithMistake).toHaveBeenCalledTimes(1);
-    expect(onAnswerWithMistake.mock.calls[0][1]).toBe(false);
-    expect(onAnswerWithMistake.mock.calls[0][2]).toBe('pair-match');
+    expect(onAnswerWithMistake).toHaveBeenCalledTimes(4);
+    const mistakenCall = onAnswerWithMistake.mock.calls.find((c) => c[0] === firstWord.id);
+    expect(mistakenCall?.[1]).toBe(false);
+    expect(mistakenCall?.[2]).toBe('pair-match');
+  });
+
+  it('génère un quiz checkpoint toutes les 5 leçons couvrant les mots des paliers ciblés (issue #9)', () => {
+    const hsk1Units = HSK_UNITS.filter((u) => u.level === 1).slice(0, 5);
+    const unitIds = hsk1Units.map((u) => u.id);
+    const allowedUnitIds = new Set(unitIds);
+    const questions = generateQuizSession({
+      source: {
+        type: 'checkpoint',
+        level: 1,
+        unitIds,
+        label: 'Quiz bilan HSK 1 (leçons 1–5)',
+      },
+      format: 'mix',
+      count: 15,
+      allWords: HSK_WORDS,
+      sentencesById,
+      sentencesByWordId,
+      progress: createEmptyProfileState('matthieu'),
+    });
+    expect(questions).toHaveLength(15);
+    for (const q of questions) {
+      expect(allowedUnitIds.has(q.word.unitId)).toBe(true);
+    }
   });
 
   it('char-build exclut les mots à 1 caractère, gère les mots redoublés et valide dans ExercisesView', () => {

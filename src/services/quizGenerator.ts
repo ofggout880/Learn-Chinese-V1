@@ -19,6 +19,7 @@ import { isCjkChar } from './charGlossary';
 
 export type QuizSource =
   | { type: 'unit'; unitId: string; interleave?: boolean }
+  | { type: 'checkpoint'; level: HskLevel; unitIds: string[]; label: string }
   | { type: 'series'; level: HskLevel; categoryId: string }
   | { type: 'category'; categoryId: string; level: HskLevel | 'all' }
   | { type: 'level'; level: HskLevel | 'all'; categoryIds?: string[] }
@@ -605,6 +606,10 @@ export function selectSourceWords(
 ): HskWord[] {
   if (source.type === 'unit') {
     return allWords.filter((w) => w.unitId === source.unitId);
+  }
+  if (source.type === 'checkpoint') {
+    const idSet = new Set(source.unitIds);
+    return allWords.filter((w) => idSet.has(w.unitId));
   }
   if (source.type === 'series') {
     return allWords.filter((w) => w.level === source.level && w.categoryId === source.categoryId);

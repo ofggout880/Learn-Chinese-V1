@@ -10,6 +10,7 @@ import {
   getActiveErrorWordIds,
   getActiveStudyNotes,
   getCharStatus,
+  getWordProgress,
   getWordStatus,
   incrementCompletedSessions,
   markWordDiscovered,
@@ -422,6 +423,11 @@ export function App() {
       <WordDetailModal
         target={detailTarget}
         status={detailStatus}
+        wordProgress={
+          detailTarget?.kind === 'word'
+            ? getWordProgress(currentProgress, detailTarget.word.id)
+            : undefined
+        }
         onClose={() => setDetailTarget(null)}
         onSetWordStatus={(wordId, status) =>
           updateCurrentProfile((prev) => setWordStatusManual(prev, wordId, status))

@@ -9,7 +9,8 @@ import {
   getSentenceForWord,
   getWordChars,
 } from '../services/hskCatalog';
-import type { HskChar, HskWord, MasteryStatus } from '../types/learning';
+import { SKILL_AXES, SKILL_LABELS } from '../services/skillAxes';
+import type { HskChar, HskWord, MasteryStatus, WordProgress } from '../types/learning';
 
 export type DetailTarget =
   | { kind: 'word'; word: HskWord }
@@ -18,6 +19,7 @@ export type DetailTarget =
 interface WordDetailModalProps {
   target: DetailTarget | null;
   status: MasteryStatus;
+  wordProgress?: WordProgress;
   onClose: () => void;
   onSetWordStatus: (wordId: number, status: MasteryStatus) => void;
   onSetCharStatus: (charEntry: HskChar, status: MasteryStatus) => void;
@@ -34,6 +36,7 @@ const STATUS_CHOICES: Array<{ status: MasteryStatus; label: string }> = [
 export function WordDetailModal({
   target,
   status,
+  wordProgress,
   onClose,
   onSetWordStatus,
   onSetCharStatus,
@@ -178,6 +181,39 @@ export function WordDetailModal({
               </button>
             ))}
           </div>
+          {wordProgress && (
+            <div className="word-scoring-summary" aria-label="Détail du scoring de ce mot">
+              <div className="toolbar-row" style={{ marginTop: 8, marginBottom: 6 }}>
+                <span className="status-badge tabular-num">
+                  Confiance : {wordProgress.confidenceScore ?? 0} %
+                </span>
+                <span className="status-badge tabular-num">
+                  Série : {wordProgress.streak}
+                </span>
+                <span className="status-badge tabular-num">
+                  {wordProgress.correct} OK / {wordProgress.wrong} KO
+                </span>
+              </div>
+              <div className="toolbar-row" style={{ marginBottom: 4 }}>
+                {SKILL_AXES.map((ax) => {
+                  const st = wordProgress.skills?.[ax];
+                  const validated = (st?.ok ?? 0) >= 1;
+                  return (
+                    <span
+                      key={ax}
+                      className={`status-badge ${validated ? 'status-3' : ''}`}
+                      title={SKILL_LABELS[ax].desc}
+                    >
+                      {SKILL_LABELS[ax].label.split(' / ')[0]} : {st ? `${st.ok}/${st.ok + st.ko}` : '0'}
+                    </span>
+                  );
+                })}
+              </div>
+              <p className="page-desc" style={{ marginTop: 4 }}>
+                Pour passer Vert : série ≥ 4 (ou confiance ≥ 90 %) et au moins 2 compétences réussies.
+              </p>
+            </div>
+          )}
         </div>
 
         {chars.length > 0 && (
