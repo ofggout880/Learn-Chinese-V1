@@ -1,4 +1,9 @@
 import { HSK_WORDS, sentencesById } from '../services/hskCatalog';
+import {
+  bootstrapAdaptiveModelFromProgress,
+  extractWordAxisFeatures,
+  predictRecallProbability,
+} from '../services/adaptiveLearner';
 import { getWordProgress, isWordDueForReview } from '../services/progressionEngine';
 import type { ProfileId, ProfileProgressState, ProfilesStore } from '../types/learning';
 import type {
@@ -47,6 +52,15 @@ export function buildJadeVocabPool(
 
   const learnedOrStarted: JadeTileVocabItem[] = [];
   const unseen: JadeTileVocabItem[] = [];
+  const model = progress ? bootstrapAdaptiveModelFromProgress(progress, HSK_WORDS, false, now) : null;
+  const knownChars = new Set<string>();
+  if (progress) {
+    for (const w of HSK_WORDS) {
+      if ((progress.words[String(w.id)]?.status ?? 0) >= 2) {
+        for (const ch of Array.from(w.hanzi)) knownChars.add(ch);
+      }
+    }
+  }
 
   for (const w of HSK_WORDS) {
     if (!allowedLevels.has(w.level)) continue;
@@ -76,6 +90,17 @@ export function buildJadeVocabPool(
       baseWeight += Math.max(0, (2.5 - wp.easeFactor) * 1.1);
     }
 
+    // T1 : Signal ML local (probabilité de rappel + lenteur relative)
+    let mlRecallProb: number | undefined;
+    if (progress && model) {
+      const fComp = extractWordAxisFeatures(w, 'comp', progress, knownChars, now);
+      mlRecallProb = predictRecallProbability(model.weights, fComp);
+      baseWeight += (1 - mlRecallProb) * 2.2;
+      if ((wp?.relativeLatencyEma ?? 1) > 1.2) {
+        baseWeight += 0.7;
+      }
+    }
+
     const item: JadeTileVocabItem = {
       id: w.id,
       hskLevel: w.level,
@@ -90,6 +115,7 @@ export function buildJadeVocabPool(
       isDifficult,
       baseWeight,
       isDueReview,
+      ...(mlRecallProb !== undefined ? { mlRecallProb } : {}),
       audio: w.audio,
       chars: w.chars,
       frAlt: w.frAlt,
@@ -115,6 +141,14 @@ export function buildJadeVocabPool(
   }
 
   const needed = Math.max(0, TOPUP_TARGET_WORDS - learnedOrStarted.length);
+  // Top-up intelligent : privilégier les mots neufs contenant des caractères déjà connus
+  unseen.sort((a, b) => {
+    const ratioA =
+      a.chars.length > 0 ? a.chars.filter((c) => knownChars.has(c)).length / a.chars.length : 0;
+    const ratioB =
+      b.chars.length > 0 ? b.chars.filter((c) => knownChars.has(c)).length / b.chars.length : 0;
+    return ratioB - ratioA;
+  });
   return [...learnedOrStarted, ...unseen.slice(0, needed)];
 }
 
@@ -495,6 +529,49 @@ export function rollIsHardTile(
   rng: () => number = Math.random
 ): boolean {
   return rng() < computeHardTileProbability(elapsedSec, mode);
+}
+
+/**
+ * T2 : Tuile Hard intelligente qui conserve la moyenne globale (25 % -> 40 %)
+ * tout en ciblant les mots solides (P_ML >= 0.72) et en protégeant les mots fragiles (P_ML < 0.50).
+ */
+export function rollIsHardTileForWord(
+  elapsedSec: number,
+  mode: JadeGameMode = 'pressure',
+  mlRecallProb?: number,
+  rng: () => number = Math.random
+): boolean {
+  const base = computeHardTileProbability(elapsedSec, mode);
+  if (typeof mlRecallProb !== 'number' || !Number.isFinite(mlRecallProb)) {
+    return rng() < base;
+  }
+  const adjusted =
+    mlRecallProb >= 0.72
+      ? Math.min(0.85, base * 1.45)
+      : mlRecallProb < 0.5
+        ? Math.max(0.08, base * 0.45)
+        : base;
+  return rng() < adjusted;
+}
+
+export const STAGNANT_MIN_SEC = 35;
+export const STAGNANT_MIN_BYPASSED_PAIRS = 4;
+
+/**
+ * Détecte une paire complète restée bloquée/évitée quasiment toute la partie.
+ */
+export function isPairStagnant(params: {
+  pairCompleteElapsedSec: number;
+  bypassedPairs: number;
+  sessionDurationSec: number;
+}): boolean {
+  const { pairCompleteElapsedSec, bypassedPairs, sessionDurationSec } = params;
+  if (bypassedPairs < STAGNANT_MIN_BYPASSED_PAIRS) return false;
+  if (pairCompleteElapsedSec >= STAGNANT_MIN_SEC) return true;
+  if (sessionDurationSec >= 45 && pairCompleteElapsedSec >= sessionDurationSec * 0.55) {
+    return true;
+  }
+  return false;
 }
 
 export function computeMatchScore(comboValue: number, isHardPair = false): number {

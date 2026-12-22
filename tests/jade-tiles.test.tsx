@@ -11,8 +11,10 @@ import {
   computeMatchScore,
   computeNextPressureDropDelayMs,
   extractProfileTetraScores,
+  isPairStagnant,
   recordTetraScoreInProfile,
   rollIsHardTile,
+  rollIsHardTileForWord,
 } from '../src/jeu-video';
 import {
   createEmptyProfileState,
@@ -254,5 +256,25 @@ describe('Tetra HSK (jeu-video)', () => {
     } finally {
       randSpy.mockRestore();
     }
+  });
+
+  it('adapte les tuiles Hard au rappel ML et détecte les paires stagnantes/évitées', () => {
+    // Mot solide (P_ML = 0.90) -> probabilité Hard augmentée (~0.3625)
+    expect(rollIsHardTileForWord(0, 'pressure', 0.9, () => 0.32)).toBe(true);
+    // Mot fragile (P_ML = 0.25) -> protégé (~0.1125)
+    expect(rollIsHardTileForWord(0, 'pressure', 0.25, () => 0.2)).toBe(false);
+
+    // Paire stagnante : >= 35s ET >= 4 paires dépassées
+    expect(
+      isPairStagnant({ pairCompleteElapsedSec: 40, bypassedPairs: 5, sessionDurationSec: 60 })
+    ).toBe(true);
+    // Non stagnante si peu de paires dépassées (joueur inactif / pause)
+    expect(
+      isPairStagnant({ pairCompleteElapsedSec: 40, bypassedPairs: 2, sessionDurationSec: 60 })
+    ).toBe(false);
+    // Non stagnante si résolue vite
+    expect(
+      isPairStagnant({ pairCompleteElapsedSec: 12, bypassedPairs: 6, sessionDurationSec: 60 })
+    ).toBe(false);
   });
 });

@@ -13,6 +13,8 @@ import {
   X,
 } from 'lucide-react';
 import { audioPlayer } from '../services/audioPlayer';
+import { recordAndTrainAdaptiveModel } from '../services/adaptiveLearner';
+import { HSK_WORDS, wordsById } from '../services/hskCatalog';
 import type {
   MasteryStatus,
   ProfileId,
@@ -25,9 +27,10 @@ import {
   buildSyncedHighScores,
   computeMatchScore,
   computeNextPressureDropDelayMs,
+  isPairStagnant,
   pickAdaptiveVocab,
   recordJadeScore,
-  rollIsHardTile,
+  rollIsHardTileForWord,
   shuffleArray,
 } from './jadeTilesData';
 import { jadeSfx } from './jadeTilesSfx';
@@ -233,6 +236,11 @@ export function JadeTilesGame({
 
   const [sessionId, setSessionId] = useState(0);
   const encountersRef = useRef<Map<number, JadeWordEncounter>>(new Map());
+  const pairCompleteSinceSecRef = useRef<
+    Map<number, { startElapsedSec: number; startPairsMatched: number; vocab: JadeTileVocabItem }>
+  >(new Map());
+  const pairsMatchedRef = useRef(pairsMatched);
+  pairsMatchedRef.current = pairsMatched;
   const mismatchTimerRef = useRef<number | null>(null);
   const tilesRef = useRef<JadeTile[]>(tiles);
   tilesRef.current = tiles;
@@ -303,7 +311,7 @@ export function JadeTilesGame({
     picked.forEach((v, idx) => {
       const c1 = slots[idx * 2];
       const c2 = slots[idx * 2 + 1];
-      const isHard = rollIsHardTile(0, 'pressure');
+      const isHard = rollIsHardTileForWord(0, 'pressure', v.mlRecallProb);
       const [t1, t2] = makePairTiles(v, [c1, c2], isHard);
       result.push(t1, t2);
     });
@@ -334,6 +342,7 @@ export function JadeTilesGame({
       shuffleTimersRef.current = [];
       const pool = buildJadeVocabPool(targetRange, progress);
       encountersRef.current = new Map();
+      pairCompleteSinceSecRef.current = new Map();
       pendingHalvesRef.current = [];
       sessionModelRef.current = new Map();
       spawnStepRef.current = 0;
@@ -370,6 +379,33 @@ export function JadeTilesGame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hskRange]);
 
+  // Suivi du temps de présence active des paires complètes (hanzi + sens tous deux visibles)
+  useEffect(() => {
+    const byVocab = new Map<number, { hasHanzi: boolean; hasMeaning: boolean; vocab: JadeTileVocabItem }>();
+    for (const t of tiles) {
+      const entry = byVocab.get(t.vocabId) || { hasHanzi: false, hasMeaning: false, vocab: t.vocab };
+      if (t.kind === 'hanzi') entry.hasHanzi = true;
+      if (t.kind === 'meaning') entry.hasMeaning = true;
+      byVocab.set(t.vocabId, entry);
+    }
+    const map = pairCompleteSinceSecRef.current;
+    for (const vid of Array.from(map.keys())) {
+      const cur = byVocab.get(vid);
+      if (!cur || !cur.hasHanzi || !cur.hasMeaning) {
+        map.delete(vid);
+      }
+    }
+    for (const [vid, info] of byVocab.entries()) {
+      if (info.hasHanzi && info.hasMeaning && !map.has(vid)) {
+        map.set(vid, {
+          startElapsedSec: elapsedSecRef.current,
+          startPairsMatched: pairsMatchedRef.current,
+          vocab: info.vocab,
+        });
+      }
+    }
+  }, [tiles]);
+
   const finishGame = useCallback(
     (endReason: 'timeout' | 'overflow' | 'manual') => {
       if (phase === 'summary') return;
@@ -378,10 +414,71 @@ export function JadeTilesGame({
       onRecordScore?.(mode, score);
       setHighScores(buildSyncedHighScores(store));
 
+      // T3 : Détecte les paires complètes restées stagnantes / évitées
+      const finalElapsed = elapsedSecRef.current;
+      const finalMatched = pairsMatchedRef.current;
+      for (const [vid, meta] of pairCompleteSinceSecRef.current.entries()) {
+        const pairElapsed = Math.max(0, finalElapsed - meta.startElapsedSec);
+        const bypassed = Math.max(0, finalMatched - meta.startPairsMatched);
+        if (
+          isPairStagnant({
+            pairCompleteElapsedSec: pairElapsed,
+            bypassedPairs: bypassed,
+            sessionDurationSec: finalElapsed,
+          })
+        ) {
+          const existing = encountersRef.current.get(vid);
+          if (existing) {
+            existing.isStagnant = true;
+            existing.stagnantSec = Math.round(pairElapsed);
+          } else {
+            encountersRef.current.set(vid, {
+              vocab: meta.vocab,
+              matchedCount: 0,
+              mistakeCount: 0,
+              hintedCount: 0,
+              isStagnant: true,
+              stagnantSec: Math.round(pairElapsed),
+            });
+          }
+        }
+      }
+
       const encounters = Array.from(encountersRef.current.values()).sort((a, b) => {
         if (b.mistakeCount !== a.mistakeCount) return b.mistakeCount - a.mistakeCount;
+        if (Boolean(b.isStagnant) !== Boolean(a.isStagnant)) return b.isStagnant ? 1 : -1;
         return b.matchedCount - a.matchedCount;
       });
+
+      // T3 : Boucle retour vers le modèle ML local uniquement (ne modifie pas le statut SRS Supabase)
+      if (progress) {
+        for (const enc of encounters) {
+          const hskWord = wordsById.get(enc.vocab.id);
+          if (!hskWord) continue;
+          const isFragile = enc.mistakeCount > 0 || enc.hintedCount > 0 || Boolean(enc.isStagnant);
+          if (isFragile) {
+            recordAndTrainAdaptiveModel(
+              activeProfile,
+              hskWord,
+              false,
+              'hanzi-to-fr',
+              undefined,
+              progress,
+              HSK_WORDS
+            );
+          } else if (enc.matchedCount > 0) {
+            recordAndTrainAdaptiveModel(
+              activeProfile,
+              hskWord,
+              true,
+              'hanzi-to-fr',
+              undefined,
+              progress,
+              HSK_WORDS
+            );
+          }
+        }
+      }
 
       setSummary({
         mode,
@@ -409,6 +506,7 @@ export function JadeTilesGame({
       onRecordScore,
       pairsMatched,
       phase,
+      progress,
       score,
       soundEnabled,
       store,
@@ -461,7 +559,8 @@ export function JadeTilesGame({
       tileSeq += 1;
       dropSeqRef.current += 1;
       const isHard =
-        item.missingKind === 'hanzi' && rollIsHardTile(elapsedSecRef.current, 'pressure');
+        item.missingKind === 'hanzi' &&
+        rollIsHardTileForWord(elapsedSecRef.current, 'pressure', item.vocab.mlRecallProb);
       const newTile: JadeTile = {
         uid: `jt-${tileSeq}-${item.missingKind === 'hanzi' ? 'h' : 'm'}`,
         vocabId: item.vocab.id,
@@ -513,7 +612,9 @@ export function JadeTilesGame({
 
     tileSeq += 1;
     dropSeqRef.current += 1;
-    const isHard = dropKind === 'hanzi' && rollIsHardTile(elapsedSecRef.current, 'pressure');
+    const isHard =
+      dropKind === 'hanzi' &&
+      rollIsHardTileForWord(elapsedSecRef.current, 'pressure', nextVocab.mlRecallProb);
     const newTile: JadeTile = {
       uid: `jt-${tileSeq}-${dropKind === 'hanzi' ? 'h' : 'm'}`,
       vocabId: nextVocab.id,
@@ -773,7 +874,7 @@ export function JadeTilesGame({
           });
           const fresh: JadeTile[] = [];
           picked.forEach((v, idx) => {
-            const isHard = rollIsHardTile(elapsedSecRef.current, 'pressure');
+            const isHard = rollIsHardTileForWord(elapsedSecRef.current, 'pressure', v.mlRecallProb);
             const [t1, t2] = makePairTiles(v, [idx % 4, (idx + 2) % 4], isHard);
             fresh.push(t1, t2);
           });
@@ -1341,6 +1442,17 @@ export function JadeTilesGame({
                           <span className="jt-word-pinyin">{enc.vocab.pinyin}</span>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                          {enc.isStagnant && (
+                            <span
+                              style={{
+                                fontSize: '0.68rem',
+                                fontWeight: 800,
+                                color: '#d97706',
+                              }}
+                            >
+                              Évité{enc.stagnantSec ? ` (${enc.stagnantSec}s)` : ''}
+                            </span>
+                          )}
                           {enc.mistakeCount > 0 && (
                             <span
                               style={{

@@ -12,11 +12,13 @@ export {
   computeMatchScore,
   computeNextPressureDropDelayMs,
   extractProfileTetraScores,
+  isPairStagnant,
   loadJadeHighScores,
   pickAdaptiveVocab,
   recordJadeScore,
   recordTetraScoreInProfile,
   rollIsHardTile,
+  rollIsHardTileForWord,
 } from './jadeTilesData';
 export type {
   HskRangeKey,

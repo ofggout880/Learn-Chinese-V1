@@ -34,6 +34,8 @@ export interface JadeTileVocabItem {
   isDifficult: boolean;
   baseWeight: number;
   isDueReview?: boolean;
+  /** Probabilité de rappel prédite par le modèle ML local (0..1) */
+  mlRecallProb?: number;
   audio: string;
   chars: string[];
   frAlt: string[];
@@ -61,6 +63,8 @@ export interface JadeWordEncounter {
   matchedCount: number;
   mistakeCount: number;
   hintedCount: number;
+  isStagnant?: boolean;
+  stagnantSec?: number;
 }
 
 export interface JadeProfileScoreRecord {
