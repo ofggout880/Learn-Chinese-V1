@@ -247,6 +247,64 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
     expect(css).toContain('border-bottom: 5px solid var(--color-mahjong-base)');
   });
 
+  it('ouvre la Map directement sur HSK 1 et affiche le total et le pourcentage de chaque étape jusqu’à HSK 3', () => {
+    const { container } = render(
+      createElement(MapView, {
+        progress: createEmptyProfileState('matthieu'),
+        onOpenDetail: vi.fn(),
+        onSetWordStatus: vi.fn(),
+        onSetWordsStatusBatch: vi.fn(),
+        onSetCharStatus: vi.fn(),
+        onRestoreProfileSnapshot: vi.fn(),
+      })
+    );
+
+    // Ouverture directe sur HSK 1 (300 mots)
+    expect(container.querySelectorAll('.map-grid .map-tile')).toHaveLength(300);
+    const overview = container.querySelector('[aria-label="Répartition HSK 1 à 3"]')!;
+    expect(overview).not.toBeNull();
+    expect(overview.textContent).toContain('HSK 1 · 300 mots (30 %)');
+    expect(overview.textContent).toContain('Total HSK 1–3 : 1000 mots');
+    expect(overview.textContent).toContain('30 %');
+    expect(overview.textContent).toContain('20 %');
+    expect(overview.textContent).toContain('50 %');
+    expect(overview.textContent).toContain('cumul 30 %');
+    expect(overview.textContent).toContain('cumul 50 %');
+    expect(overview.textContent).toContain('cumul 100 %');
+
+    // Clic sur l'étape HSK 2
+    const stepBtns = Array.from(overview.querySelectorAll('.map-share-step')) as HTMLButtonElement[];
+    expect(stepBtns).toHaveLength(3);
+    fireEvent.click(stepBtns[1]);
+    expect(container.querySelectorAll('.map-grid .map-tile')).toHaveLength(200);
+    expect(overview.textContent).toContain('HSK 2 · 200 mots (20 %)');
+    expect(overview.textContent).toContain('Cumul 1–2 : 500 (50 %)');
+
+    // Clic sur HSK 3
+    fireEvent.click(stepBtns[2]);
+    expect(container.querySelectorAll('.map-grid .map-tile')).toHaveLength(500);
+    expect(overview.textContent).toContain('HSK 3 · 500 mots (50 %)');
+    expect(overview.textContent).toContain('Cumul 1–3 : 1000 (100 %)');
+
+    // Clic sur Tous
+    fireEvent.click(screen.getByRole('button', { name: /^Tous$/i }));
+    expect(container.querySelectorAll('.map-grid .map-tile')).toHaveLength(1000);
+    expect(overview.textContent).toContain('HSK 1 à 3 · 1000 mots (100 %)');
+
+    // Bascule sur Caractères uniques
+    fireEvent.click(screen.getByRole('button', { name: /Caractères uniques/i }));
+    expect(overview.textContent).toContain('Total HSK 1–3 : 655 caractères');
+    expect(overview.textContent).toContain('38 %');
+    expect(overview.textContent).toContain('19 %');
+    expect(overview.textContent).toContain('43 %');
+
+    // Vérifie la présence des règles CSS mobiles
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    expect(css).toContain('.map-hsk-overview');
+    expect(css).toContain('.map-share-steps');
+    expect(css).toContain('.map-share-bar');
+  });
+
   it('compacte le Dashboard mobile : 3 actions en ligne, HSK 1 et Compétences dépliables, 2 box côte à côte', () => {
     const { container } = render(
       createElement(DashboardView, {

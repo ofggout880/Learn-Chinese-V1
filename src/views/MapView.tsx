@@ -36,7 +36,7 @@ export function MapView({
   onRestoreProfileSnapshot,
 }: MapViewProps) {
   const [unitMode, setUnitMode] = useState<'words' | 'chars'>('words');
-  const [levelFilter, setLevelFilter] = useState<HskLevel | 'all'>('all');
+  const [levelFilter, setLevelFilter] = useState<HskLevel | 'all'>(1);
   const [catFilter, setCatFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<MasteryStatus | 'all'>('all');
   const [search, setSearch] = useState('');
@@ -46,6 +46,55 @@ export function MapView({
   const [brushStatus, setBrushStatus] = useState<MasteryStatus>(3);
   const [undoSnapshot, setUndoSnapshot] = useState<ProfileProgressState | null>(null);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const levelBreakdown = useMemo(() => {
+    const items = unitMode === 'words' ? HSK_WORDS : HSK_CHARS;
+    const total = items.length;
+    const counts: Record<HskLevel, number> = { 1: 0, 2: 0, 3: 0 };
+    for (const item of items) {
+      counts[item.level] += 1;
+    }
+
+    let cumulative = 0;
+    const steps = ([1, 2, 3] as const).map((level) => {
+      const count = counts[level];
+      cumulative += count;
+      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+      const cumulativePct = total > 0 ? Math.round((cumulative / total) * 100) : 0;
+      return {
+        level,
+        count,
+        pct,
+        cumulative,
+        cumulativePct,
+      };
+    });
+
+    return { total, counts, steps };
+  }, [unitMode]);
+
+  const activeStepSummary = useMemo(() => {
+    const unitLabel = unitMode === 'words' ? 'mots' : 'caractères';
+    if (levelFilter === 'all') {
+      return {
+        label: 'HSK 1 à 3',
+        count: levelBreakdown.total,
+        pct: 100,
+        cumulative: levelBreakdown.total,
+        cumulativePct: 100,
+        unitLabel,
+      };
+    }
+    const step = levelBreakdown.steps.find((s) => s.level === levelFilter)!;
+    return {
+      label: `HSK ${step.level}`,
+      count: step.count,
+      pct: step.pct,
+      cumulative: step.cumulative,
+      cumulativePct: step.cumulativePct,
+      unitLabel,
+    };
+  }, [levelBreakdown, levelFilter, unitMode]);
 
   const wordStatusCounts = useMemo(() => {
     const counts: Record<MasteryStatus, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
@@ -206,6 +255,60 @@ export function MapView({
           >
             {mobileFiltersOpen ? 'Masquer filtres' : 'Filtres & Marquage'}
           </button>
+        </div>
+
+        <div className="map-hsk-overview" aria-label="Répartition HSK 1 à 3">
+          <div className="map-hsk-overview-head">
+            <strong className="tabular-num">
+              {activeStepSummary.label} · {activeStepSummary.count} {activeStepSummary.unitLabel} ({activeStepSummary.pct} %)
+            </strong>
+            <span className="map-hsk-overview-total tabular-num">
+              Total HSK 1–3 : {levelBreakdown.total} {activeStepSummary.unitLabel}
+              {levelFilter !== 'all' && levelFilter > 1
+                ? ` · Cumul 1–${levelFilter} : ${activeStepSummary.cumulative} (${activeStepSummary.cumulativePct} %)`
+                : ''}
+            </span>
+          </div>
+
+          <div
+            className="map-share-bar"
+            role="presentation"
+            aria-hidden="true"
+          >
+            {levelBreakdown.steps.map((step) => {
+              const isSelected = levelFilter === 'all' || levelFilter === step.level;
+              return (
+                <span
+                  key={step.level}
+                  className={`map-share-seg ${isSelected ? 'is-active' : ''}`}
+                  style={{ width: `${step.pct}%` }}
+                />
+              );
+            })}
+          </div>
+
+          <div className="map-share-steps" role="group" aria-label="Poids de chaque étape jusqu'à HSK 3">
+            {levelBreakdown.steps.map((step) => {
+              const isSelected = levelFilter === step.level;
+              return (
+                <button
+                  key={step.level}
+                  type="button"
+                  className={`map-share-step ${isSelected ? 'is-active' : ''}`}
+                  aria-pressed={isSelected}
+                  onClick={() => setLevelFilter(step.level)}
+                >
+                  <span className="map-share-step-top">
+                    <span>HSK {step.level}</span>
+                    <span className="tabular-num">{step.pct} %</span>
+                  </span>
+                  <span className="map-share-step-meta tabular-num">
+                    {step.count} {activeStepSummary.unitLabel} · cumul {step.cumulativePct} %
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <div className={`map-secondary-controls ${mobileFiltersOpen ? 'is-expanded' : ''}`}>

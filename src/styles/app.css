@@ -1049,6 +1049,107 @@ button {
   border-color: var(--color-status-green);
 }
 
+.map-hsk-overview {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-paper-bg);
+}
+
+.map-hsk-overview-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+}
+
+.map-hsk-overview-total {
+  font-size: var(--text-xs);
+  color: var(--color-ink-secondary);
+}
+
+.map-share-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  margin-top: var(--space-2);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  background-color: var(--color-paper-subtle);
+  gap: 2px;
+}
+
+.map-share-seg {
+  height: 100%;
+  background-color: var(--color-paper-hover);
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+
+.map-share-seg.is-active {
+  background-color: var(--color-accent);
+}
+
+.map-share-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.map-share-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-paper-surface);
+  color: var(--color-ink);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-micro) var(--ease-out),
+    background-color var(--dur-micro) var(--ease-out);
+}
+
+.map-share-step:hover {
+  border-color: var(--color-border-strong);
+  background-color: var(--color-paper-hover);
+}
+
+.map-share-step.is-active {
+  border-color: var(--color-accent);
+  background-color: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.map-share-step-top {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 700;
+}
+
+.map-share-step-meta {
+  font-size: var(--text-xs);
+  color: var(--color-ink-secondary);
+}
+
+.map-share-step.is-active .map-share-step-meta {
+  color: var(--color-accent-strong);
+}
+
 .map-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
@@ -2286,6 +2387,23 @@ button {
   .map-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--space-2);
+  }
+
+  .map-hsk-overview {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .map-share-steps {
+    gap: 6px;
+  }
+
+  .map-share-step {
+    padding: 6px 8px;
+  }
+
+  .map-share-step-meta {
+    font-size: 0.7rem;
+    line-height: 1.25;
   }
 
   .map-tile {
