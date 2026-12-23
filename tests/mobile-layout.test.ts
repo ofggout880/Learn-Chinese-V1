@@ -259,6 +259,13 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
       })
     );
 
+    // Plus de titre ni d'intro en haut de la Map
+    expect(screen.queryByRole('heading', { name: /Map interactive/i })).toBeNull();
+    expect(screen.queryByText(/Clique sur n’importe quel mot/i)).toBeNull();
+
+    // Un seul sélecteur de niveau unifié : Tous + HSK 1 + HSK 2 + HSK 3
+    expect(container.querySelectorAll('[aria-label="Filtrer par niveau HSK"]')).toHaveLength(1);
+
     // Ouverture directe sur HSK 1 (300 mots)
     expect(container.querySelectorAll('.map-grid .map-tile')).toHaveLength(300);
     const overview = container.querySelector('[aria-label="Répartition HSK 1 à 3"]')!;
@@ -274,20 +281,20 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
 
     // Clic sur l'étape HSK 2
     const stepBtns = Array.from(overview.querySelectorAll('.map-share-step')) as HTMLButtonElement[];
-    expect(stepBtns).toHaveLength(3);
-    fireEvent.click(stepBtns[1]);
+    expect(stepBtns).toHaveLength(4);
+    fireEvent.click(stepBtns[2]);
     expect(container.querySelectorAll('.map-grid .map-tile')).toHaveLength(200);
     expect(overview.textContent).toContain('HSK 2 · 200 mots (20 %)');
     expect(overview.textContent).toContain('Cumul 1–2 : 500 (50 %)');
 
     // Clic sur HSK 3
-    fireEvent.click(stepBtns[2]);
+    fireEvent.click(stepBtns[3]);
     expect(container.querySelectorAll('.map-grid .map-tile')).toHaveLength(500);
     expect(overview.textContent).toContain('HSK 3 · 500 mots (50 %)');
     expect(overview.textContent).toContain('Cumul 1–3 : 1000 (100 %)');
 
     // Clic sur Tous
-    fireEvent.click(screen.getByRole('button', { name: /^Tous$/i }));
+    fireEvent.click(stepBtns[0]);
     expect(container.querySelectorAll('.map-grid .map-tile')).toHaveLength(1000);
     expect(overview.textContent).toContain('HSK 1 à 3 · 1000 mots (100 %)');
 

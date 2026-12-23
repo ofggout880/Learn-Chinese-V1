@@ -166,14 +166,7 @@ export function MapView({
 
   return (
     <div>
-      <div className="page-head">
-        <div>
-          <h1 className="page-title">Map interactive HSK 1 à 3</h1>
-          <p className="page-desc">
-            Clique sur n’importe quel mot ou caractère pour consulter sa fiche, ou active le mode Marquage rapide pour cocher directement ce que tu connais déjà.
-          </p>
-        </div>
-
+      <div className="map-top-bar">
         <div className="seg-group" role="group" aria-label="Unité de la Map">
           <button
             type="button"
@@ -233,41 +226,28 @@ export function MapView({
           )}
         </div>
 
-        <div className="toolbar-row section-gap map-primary-bar">
-          <div className="seg-group" role="group" aria-label="Filtrer par niveau HSK">
-            {(['all', 1, 2, 3] as const).map((lvl) => (
-              <button
-                key={String(lvl)}
-                type="button"
-                className={`seg-btn ${levelFilter === lvl ? 'is-active' : ''}`}
-                onClick={() => setLevelFilter(lvl)}
-              >
-                {lvl === 'all' ? 'Tous' : `HSK ${lvl}`}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="button"
-            className="btn btn-sm mobile-only-inline map-filters-toggle"
-            aria-expanded={mobileFiltersOpen}
-            onClick={() => setMobileFiltersOpen((v) => !v)}
-          >
-            {mobileFiltersOpen ? 'Masquer filtres' : 'Filtres & Marquage'}
-          </button>
-        </div>
-
         <div className="map-hsk-overview" aria-label="Répartition HSK 1 à 3">
           <div className="map-hsk-overview-head">
-            <strong className="tabular-num">
-              {activeStepSummary.label} · {activeStepSummary.count} {activeStepSummary.unitLabel} ({activeStepSummary.pct} %)
-            </strong>
-            <span className="map-hsk-overview-total tabular-num">
-              Total HSK 1–3 : {levelBreakdown.total} {activeStepSummary.unitLabel}
-              {levelFilter !== 'all' && levelFilter > 1
-                ? ` · Cumul 1–${levelFilter} : ${activeStepSummary.cumulative} (${activeStepSummary.cumulativePct} %)`
-                : ''}
-            </span>
+            <div className="map-hsk-overview-summary">
+              <strong className="tabular-num">
+                {activeStepSummary.label} · {activeStepSummary.count} {activeStepSummary.unitLabel} ({activeStepSummary.pct} %)
+              </strong>
+              <span className="map-hsk-overview-total tabular-num">
+                Total HSK 1–3 : {levelBreakdown.total} {activeStepSummary.unitLabel}
+                {levelFilter !== 'all' && levelFilter > 1
+                  ? ` · Cumul 1–${levelFilter} : ${activeStepSummary.cumulative} (${activeStepSummary.cumulativePct} %)`
+                  : ''}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-sm mobile-only-inline map-filters-toggle"
+              aria-expanded={mobileFiltersOpen}
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+            >
+              {mobileFiltersOpen ? 'Masquer filtres' : 'Filtres & Marquage'}
+            </button>
           </div>
 
           <div
@@ -287,7 +267,22 @@ export function MapView({
             })}
           </div>
 
-          <div className="map-share-steps" role="group" aria-label="Poids de chaque étape jusqu'à HSK 3">
+          <div className="map-share-steps" role="group" aria-label="Filtrer par niveau HSK">
+            <button
+              type="button"
+              className={`map-share-step ${levelFilter === 'all' ? 'is-active' : ''}`}
+              aria-pressed={levelFilter === 'all'}
+              onClick={() => setLevelFilter('all')}
+            >
+              <span className="map-share-step-top">
+                <span>Tous</span>
+                <span className="tabular-num">100 %</span>
+              </span>
+              <span className="map-share-step-meta tabular-num">
+                {levelBreakdown.total} {activeStepSummary.unitLabel}
+              </span>
+            </button>
+
             {levelBreakdown.steps.map((step) => {
               const isSelected = levelFilter === step.level;
               return (
@@ -303,7 +298,7 @@ export function MapView({
                     <span className="tabular-num">{step.pct} %</span>
                   </span>
                   <span className="map-share-step-meta tabular-num">
-                    {step.count} {activeStepSummary.unitLabel} · cumul {step.cumulativePct} %
+                    {step.count} · cumul {step.cumulativePct} %
                   </span>
                 </button>
               );
