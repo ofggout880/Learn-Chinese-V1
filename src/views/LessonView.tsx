@@ -18,12 +18,19 @@ import { audioPlayer } from '../services/audioPlayer';
 import { getOutOfLevelChars } from '../services/charGlossary';
 import { HSK_UNITS, HSK_WORDS, categoriesById } from '../services/hskCatalog';
 import {
+  CHECKPOINT_EVERY_LESSONS,
+  CHECKPOINT_QUESTION_COUNT,
   LESSON_EXERCISE_COUNT,
   RED_BACKLOG_VALVE_THRESHOLD,
   buildRetryVariantStep,
   generateHsk1Lesson,
+  generateLessonCheckpointQuiz,
+  loadLessonCheckpointState,
+  markCheckpointQuizCompleted,
   pickRecommendedHsk1Unit,
+  recordCompletedLessonInCheckpoint,
   type GeneratedLesson,
+  type LessonCheckpointState,
   type LessonExerciseStep,
   type PinyinPolicy,
 } from '../services/lessonGenerator';
@@ -92,6 +99,9 @@ export function LessonView({
 
   const [screen, setScreen] = useState<'hub' | 'running' | 'summary'>('hub');
   const [lesson, setLesson] = useState<GeneratedLesson | null>(null);
+  const [checkpointState, setCheckpointState] = useState<LessonCheckpointState>(() =>
+    loadLessonCheckpointState(profileId)
+  );
   const [stepIdx, setStepIdx] = useState(0);
   const [retryQueue, setRetryQueue] = useState<RetryItem[]>([]);
   const [activeRetry, setActiveRetry] = useState<RetryItem | null>(null);
@@ -138,8 +148,37 @@ export function LessonView({
     }
   };
 
+  useEffect(() => {
+    setCheckpointState(loadLessonCheckpointState(profileId));
+  }, [profileId]);
+
   const startLesson = (unitId?: string) => {
     const generated = generateHsk1Lesson({ progress, unitId, profileId });
+    const snapshot: Record<number, MasteryStatus> = {};
+    for (const w of generated.selection.allLessonWords) {
+      snapshot[w.id] = getWordStatus(progress, w.id);
+    }
+    setInitialStatuses(snapshot);
+    setLesson(generated);
+    setStepIdx(0);
+    setRetryQueue([]);
+    setActiveRetry(null);
+    retryTrackerRef.current = new Map();
+    retrySeqRef.current = 0;
+    setFirstTryCorrect(0);
+    completedSessionRef.current = false;
+    resetExerciseState();
+    setScreen('running');
+  };
+
+  const startCheckpointQuiz = () => {
+    const cp = loadLessonCheckpointState(profileId);
+    const generated = generateLessonCheckpointQuiz({
+      progress,
+      profileId,
+      wordIds: cp.recentWordIds,
+      questionCount: CHECKPOINT_QUESTION_COUNT,
+    });
     const snapshot: Record<number, MasteryStatus> = {};
     for (const w of generated.selection.allLessonWords) {
       snapshot[w.id] = getWordStatus(progress, w.id);
@@ -160,7 +199,12 @@ export function LessonView({
   useEffect(() => {
     if (autoStart) {
       onConsumeAutoStart?.();
-      startLesson();
+      const cp = loadLessonCheckpointState(profileId);
+      if (cp.lessonsSinceCheckpoint >= CHECKPOINT_EVERY_LESSONS) {
+        startCheckpointQuiz();
+      } else {
+        startLesson();
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStart]);
@@ -279,6 +323,23 @@ export function LessonView({
     }
   };
 
+  const finalizeCompletedLessonOrCheckpoint = () => {
+    if (!lesson || completedSessionRef.current) return;
+    completedSessionRef.current = true;
+    onCompleteSession();
+    if (lesson.isCheckpoint) {
+      setCheckpointState(markCheckpointQuizCompleted(profileId));
+    } else {
+      setCheckpointState(
+        recordCompletedLessonInCheckpoint(
+          profileId,
+          lesson.selection.allLessonWords.map((w) => w.id),
+          lesson.selection.unit.id
+        )
+      );
+    }
+  };
+
   const handleAdvance = () => {
     if (!lesson) return;
     resetExerciseState();
@@ -290,10 +351,7 @@ export function LessonView({
         setActiveRetry(nextRetry);
       } else {
         setActiveRetry(null);
-        if (!completedSessionRef.current) {
-          completedSessionRef.current = true;
-          onCompleteSession();
-        }
+        finalizeCompletedLessonOrCheckpoint();
         setScreen('summary');
       }
       return;
@@ -311,10 +369,7 @@ export function LessonView({
       return;
     }
 
-    if (!completedSessionRef.current) {
-      completedSessionRef.current = true;
-      onCompleteSession();
-    }
+    finalizeCompletedLessonOrCheckpoint();
     setScreen('summary');
   };
 
@@ -401,37 +456,76 @@ export function LessonView({
 
   if (screen === 'hub') {
     const valveActive = hsk1Counts[1] > RED_BACKLOG_VALVE_THRESHOLD;
+    const isCheckpointDue = checkpointState.lessonsSinceCheckpoint >= CHECKPOINT_EVERY_LESSONS;
+    const lessonsProgressDisplay = Math.min(
+      CHECKPOINT_EVERY_LESSONS,
+      checkpointState.lessonsSinceCheckpoint
+    );
     return (
       <div className="lesson-shell">
         <section className="surface-panel lesson-hero-card">
           <div className="lesson-hero-head">
             <div>
-              <span className="status-badge status-2">Leçon guidée · HSK 1</span>
+              <span className={`status-badge ${isCheckpointDue ? 'status-3' : 'status-2'}`}>
+                {isCheckpointDue
+                  ? `Bilan disponible · ${CHECKPOINT_EVERY_LESSONS} leçons terminées`
+                  : `Leçon guidée · HSK 1`}
+              </span>
               <h1 className="page-title" style={{ marginTop: 8 }}>
-                {recommendedUnit.title}
+                {isCheckpointDue
+                  ? `Grand Quiz Bilan (${CHECKPOINT_QUESTION_COUNT} questions)`
+                  : recommendedUnit.title}
               </h1>
               <p className="page-desc">
-                Fiches découverte + 15 exercices progressifs (ancrage, usage en contexte, puis lecture sans pinyin).
+                {isCheckpointDue
+                  ? `Tu as enchaîné ${CHECKPOINT_EVERY_LESSONS} leçons (${checkpointState.recentWordIds.length} mots travaillés) : place au grand quiz récapitulatif avant le prochain cycle.`
+                  : `Fiches découverte + 15 exercices progressifs (ancrage, usage en contexte, puis lecture sans pinyin).`}
               </p>
             </div>
-            <button
-              type="button"
-              className="btn btn-primary is-hero-cta"
-              onClick={() => startLesson(recommendedUnit.id)}
-            >
-              <Play size={16} />
-              <span>Commencer la leçon (15 exercices)</span>
-            </button>
+            {isCheckpointDue ? (
+              <button
+                type="button"
+                className="btn btn-primary is-hero-cta"
+                onClick={startCheckpointQuiz}
+              >
+                <Play size={16} />
+                <span>Lancer le Grand Quiz ({CHECKPOINT_QUESTION_COUNT} questions)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary is-hero-cta"
+                onClick={() => startLesson(recommendedUnit.id)}
+              >
+                <Play size={16} />
+                <span>Commencer la leçon (15 exercices)</span>
+              </button>
+            )}
           </div>
 
           <div className="lesson-stats-row">
+            <span className={`status-badge ${isCheckpointDue ? 'status-3' : 'status-2'} tabular-num`}>
+              Grand quiz : {lessonsProgressDisplay} / {CHECKPOINT_EVERY_LESSONS} leçons
+            </span>
             <span className="status-badge status-0">{hsk1Counts[0]} À voir</span>
             <span className="status-badge status-1">{hsk1Counts[1]} Découverts</span>
             <span className="status-badge status-2">{hsk1Counts[2]} En cours</span>
             <span className="status-badge status-3">{hsk1Counts[3]} Connus</span>
           </div>
 
-          {valveActive && (
+          {isCheckpointDue && (
+            <div style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => startLesson(recommendedUnit.id)}
+              >
+                <span>Passer et faire la leçon {recommendedUnit.title}</span>
+              </button>
+            </div>
+          )}
+
+          {valveActive && !isCheckpointDue && (
             <p className="page-desc" style={{ marginTop: 10 }}>
               Soupape active ({hsk1Counts[1]} mots Découverts) : cette leçon renforce 3 mots fragiles avec 2 nouveaux mots.
             </p>
@@ -486,24 +580,35 @@ export function LessonView({
   }
 
   if (screen === 'summary' && lesson) {
-    const pct = Math.round((firstTryCorrect / LESSON_EXERCISE_COUNT) * 100);
+    const totalEx = lesson.totalExercises ?? LESSON_EXERCISE_COUNT;
+    const pct = Math.round((firstTryCorrect / totalEx) * 100);
+    const isCheckpointNowDue =
+      !lesson.isCheckpoint && checkpointState.lessonsSinceCheckpoint >= CHECKPOINT_EVERY_LESSONS;
     return (
       <div className="lesson-shell">
         <section className="surface-panel">
           <div className="lesson-summary-head">
             <span className="status-badge status-3">
-              <Sparkles size={14} /> Leçon terminée
+              <Sparkles size={14} />{' '}
+              {lesson.isCheckpoint ? 'Grand Quiz Bilan terminé' : 'Leçon terminée'}
             </span>
             <h1 className="page-title" style={{ marginTop: 8 }}>
-              {firstTryCorrect} / {LESSON_EXERCISE_COUNT} du premier coup ({pct} %)
+              {firstTryCorrect} / {totalEx} du premier coup ({pct} %)
             </h1>
             <p className="page-desc">
-              Palier : {lesson.selection.unit.title} (HSK 1)
+              {lesson.isCheckpoint
+                ? `Bilan des ${CHECKPOINT_EVERY_LESSONS} dernières leçons validé ! Nouveau cycle de ${CHECKPOINT_EVERY_LESSONS} leçons démarré.`
+                : `Palier : ${lesson.selection.unit.title} (HSK 1) · Progression vers le Grand Quiz : ${Math.min(
+                    CHECKPOINT_EVERY_LESSONS,
+                    checkpointState.lessonsSinceCheckpoint
+                  )} / ${CHECKPOINT_EVERY_LESSONS} leçons`}
             </p>
           </div>
 
           <div className="divider-band">
-            <h2 className="section-heading">Évolution des mots de la leçon</h2>
+            <h2 className="section-heading">
+              {lesson.isCheckpoint ? 'Évolution des mots du bilan' : 'Évolution des mots de la leçon'}
+            </h2>
             <div className="lesson-summary-list">
               {lesson.selection.allLessonWords.map((w) => {
                 const before = initialStatuses[w.id] ?? 0;
@@ -535,14 +640,25 @@ export function LessonView({
           </div>
 
           <div className="toolbar-row section-gap">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => startLesson()}
-            >
-              <RotateCcw size={16} />
-              <span>Leçon suivante</span>
-            </button>
+            {isCheckpointNowDue ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={startCheckpointQuiz}
+              >
+                <Play size={16} />
+                <span>Lancer le Grand Quiz Bilan ({CHECKPOINT_QUESTION_COUNT} questions)</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => startLesson()}
+              >
+                <RotateCcw size={16} />
+                <span>Leçon suivante</span>
+              </button>
+            )}
             <button type="button" className="btn" onClick={onNavigateDashboard}>
               <ArrowLeft size={16} />
               <span>Retour au Dashboard</span>
@@ -555,6 +671,7 @@ export function LessonView({
 
   if (!lesson || !currentStep) return null;
 
+  const totalEx = lesson.totalExercises ?? LESSON_EXERCISE_COUNT;
   const completedExercisesCount =
     currentStep.type === 'exercise'
       ? currentStep.exerciseIndex - 1 + (answeredCorrect !== null ? 1 : 0)
@@ -563,22 +680,24 @@ export function LessonView({
           .filter((s) => s.type === 'exercise').length;
   const progressRatio = activeRetry
     ? 1
-    : Math.min(1, completedExercisesCount / LESSON_EXERCISE_COUNT);
+    : Math.min(1, completedExercisesCount / totalEx);
 
   const phaseBadge = activeRetry
     ? `Rattrapage · ${activeRetry.angleLabel}`
     : currentStep.type === 'teach'
       ? 'Fiche Découverte'
-      : currentStep.phase === 1
-        ? 'Phase 1 · Ancrage'
-        : currentStep.phase === 2
-          ? 'Phase 2 · Usage & Contexte'
-          : 'Phase 3 · Sans pinyin';
+      : lesson.isCheckpoint
+        ? `Grand Quiz Bilan · Phase ${currentStep.phase}`
+        : currentStep.phase === 1
+          ? 'Phase 1 · Ancrage'
+          : currentStep.phase === 2
+            ? 'Phase 2 · Usage & Contexte'
+            : 'Phase 3 · Sans pinyin';
 
   const counterLabel = activeRetry
     ? `Rattrapage (${retryQueue.length + 1} restant)`
     : currentStep.type === 'exercise'
-      ? `Exercice ${currentStep.exerciseIndex} / ${LESSON_EXERCISE_COUNT}`
+      ? `Exercice ${currentStep.exerciseIndex} / ${totalEx}`
       : lesson.selection.unit.title;
 
   return (

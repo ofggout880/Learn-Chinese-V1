@@ -4,10 +4,16 @@ import { App } from '../src/App';
 import { HSK_UNITS, HSK_WORDS } from '../src/services/hskCatalog';
 import { LessonView } from '../src/views/LessonView';
 import {
+  CHECKPOINT_EVERY_LESSONS,
+  CHECKPOINT_QUESTION_COUNT,
   LESSON_EXERCISE_COUNT,
   RED_BACKLOG_VALVE_THRESHOLD,
   buildRetryVariantStep,
   generateHsk1Lesson,
+  generateLessonCheckpointQuiz,
+  loadLessonCheckpointState,
+  markCheckpointQuizCompleted,
+  recordCompletedLessonInCheckpoint,
   selectLessonWords,
 } from '../src/services/lessonGenerator';
 import {
@@ -197,5 +203,50 @@ describe('Mode Leçon HSK 1 & Refonte Dashboard', () => {
     expect(v2.step.pinyinPolicy).toBe('hidden');
     expect(v2.step.question.kind).not.toBe(v1.step.question.kind);
     expect(v2.angleLabel).toMatch(/Sans pinyin/i);
+  });
+
+  it('déclenche un Grand Quiz Bilan de 30 questions toutes les 5 leçons dans l’onglet Leçon', () => {
+    window.localStorage.clear();
+    for (let i = 0; i < CHECKPOINT_EVERY_LESSONS; i += 1) {
+      const slice = HSK1_WORDS.slice(i * 4, i * 4 + 4).map((w) => w.id);
+      recordCompletedLessonInCheckpoint('matthieu', slice, HSK_UNITS[i].id);
+    }
+
+    const stateAfter5 = loadLessonCheckpointState('matthieu');
+    expect(stateAfter5.completedLessons).toBe(5);
+    expect(stateAfter5.lessonsSinceCheckpoint).toBe(5);
+    expect(stateAfter5.recentWordIds).toHaveLength(20);
+
+    const progress = createEmptyProfileState('matthieu');
+    const cpQuiz = generateLessonCheckpointQuiz({
+      progress,
+      profileId: 'matthieu',
+      wordIds: stateAfter5.recentWordIds,
+    });
+    expect(cpQuiz.isCheckpoint).toBe(true);
+    expect(cpQuiz.steps).toHaveLength(CHECKPOINT_QUESTION_COUNT);
+    expect(cpQuiz.steps.every((s) => s.type === 'exercise')).toBe(true);
+
+    // Vérifie que l'écran Leçon propose bien le Grand Quiz Bilan de 30 questions
+    const { unmount } = render(
+      <LessonView
+        profileId="matthieu"
+        progress={progress}
+        onDiscoverWord={() => {}}
+        onSetWordStatus={() => {}}
+        onAnswerWord={() => ({ prevStatus: 0, nextStatus: 2 })}
+        onCompleteSession={() => {}}
+        onNavigateDashboard={() => {}}
+        onOpenDetail={() => {}}
+      />
+    );
+    expect(screen.getByText(/Grand Quiz Bilan \(30 questions\)/i)).toBeDefined();
+    expect(screen.getByText(/Grand quiz : 5 \/ 5 leçons/i)).toBeDefined();
+    unmount();
+
+    const reset = markCheckpointQuizCompleted('matthieu', 12345);
+    expect(reset.lessonsSinceCheckpoint).toBe(0);
+    expect(reset.recentWordIds).toHaveLength(0);
+    expect(reset.checkpointsCompleted).toBe(1);
   });
 });

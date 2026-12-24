@@ -36,6 +36,111 @@ import {
 
 export const RED_BACKLOG_VALVE_THRESHOLD = 12;
 export const LESSON_EXERCISE_COUNT = 15;
+export const CHECKPOINT_EVERY_LESSONS = 5;
+export const CHECKPOINT_QUESTION_COUNT = 30;
+const LESSON_CHECKPOINT_KEY_PREFIX = 'carnet_hsk_lesson_checkpoint_v1_';
+
+export interface LessonCheckpointState {
+  completedLessons: number;
+  lessonsSinceCheckpoint: number;
+  recentWordIds: number[];
+  recentUnitIds: string[];
+  checkpointsCompleted: number;
+  lastCheckpointAt?: number;
+}
+
+export function createDefaultLessonCheckpointState(): LessonCheckpointState {
+  return {
+    completedLessons: 0,
+    lessonsSinceCheckpoint: 0,
+    recentWordIds: [],
+    recentUnitIds: [],
+    checkpointsCompleted: 0,
+  };
+}
+
+export function loadLessonCheckpointState(profileId: ProfileId): LessonCheckpointState {
+  try {
+    const raw = window.localStorage.getItem(`${LESSON_CHECKPOINT_KEY_PREFIX}${profileId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<LessonCheckpointState>;
+      if (parsed && typeof parsed === 'object') {
+        return {
+          completedLessons:
+            typeof parsed.completedLessons === 'number' && parsed.completedLessons >= 0
+              ? Math.floor(parsed.completedLessons)
+              : 0,
+          lessonsSinceCheckpoint:
+            typeof parsed.lessonsSinceCheckpoint === 'number' && parsed.lessonsSinceCheckpoint >= 0
+              ? Math.floor(parsed.lessonsSinceCheckpoint)
+              : 0,
+          recentWordIds: Array.isArray(parsed.recentWordIds)
+            ? parsed.recentWordIds.filter((id): id is number => typeof id === 'number')
+            : [],
+          recentUnitIds: Array.isArray(parsed.recentUnitIds)
+            ? parsed.recentUnitIds.filter((id): id is string => typeof id === 'string')
+            : [],
+          checkpointsCompleted:
+            typeof parsed.checkpointsCompleted === 'number' && parsed.checkpointsCompleted >= 0
+              ? Math.floor(parsed.checkpointsCompleted)
+              : 0,
+          lastCheckpointAt:
+            typeof parsed.lastCheckpointAt === 'number' ? parsed.lastCheckpointAt : undefined,
+        };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return createDefaultLessonCheckpointState();
+}
+
+function saveLessonCheckpointState(profileId: ProfileId, state: LessonCheckpointState): void {
+  try {
+    window.localStorage.setItem(
+      `${LESSON_CHECKPOINT_KEY_PREFIX}${profileId}`,
+      JSON.stringify(state)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function recordCompletedLessonInCheckpoint(
+  profileId: ProfileId,
+  wordIds: number[],
+  unitId: string
+): LessonCheckpointState {
+  const prev = loadLessonCheckpointState(profileId);
+  const mergedWords = Array.from(new Set([...prev.recentWordIds, ...wordIds]));
+  const mergedUnits = Array.from(new Set([...prev.recentUnitIds, unitId]));
+  const next: LessonCheckpointState = {
+    ...prev,
+    completedLessons: prev.completedLessons + 1,
+    lessonsSinceCheckpoint: prev.lessonsSinceCheckpoint + 1,
+    recentWordIds: mergedWords,
+    recentUnitIds: mergedUnits,
+  };
+  saveLessonCheckpointState(profileId, next);
+  return next;
+}
+
+export function markCheckpointQuizCompleted(
+  profileId: ProfileId,
+  now = Date.now()
+): LessonCheckpointState {
+  const prev = loadLessonCheckpointState(profileId);
+  const next: LessonCheckpointState = {
+    ...prev,
+    lessonsSinceCheckpoint: 0,
+    recentWordIds: [],
+    recentUnitIds: [],
+    checkpointsCompleted: prev.checkpointsCompleted + 1,
+    lastCheckpointAt: now,
+  };
+  saveLessonCheckpointState(profileId, next);
+  return next;
+}
 
 export type PinyinPolicy = 'visible' | 'hint' | 'hidden';
 export type LessonPhase = 1 | 2 | 3;
@@ -76,6 +181,9 @@ export interface GeneratedLesson {
   selection: LessonWordSelection;
   startedUnseenIds: Set<number>;
   steps: LessonStep[];
+  isCheckpoint?: boolean;
+  totalExercises?: number;
+  checkpointLabel?: string;
 }
 
 const HSK1_WORDS: HskWord[] = HSK_WORDS.filter((w) => w.level === 1);
@@ -732,6 +840,119 @@ export function generateHsk1Lesson(params: {
   return {
     selection,
     startedUnseenIds,
+    steps,
+    isCheckpoint: false,
+    totalExercises: LESSON_EXERCISE_COUNT,
+  };
+}
+
+/**
+ * Génère le Grand Quiz Bilan de 30 questions déclenché dans l'onglet Leçon
+ * toutes les 5 leçons terminées, couvrant tous les mots travaillés sur ce cycle.
+ */
+export function generateLessonCheckpointQuiz(params: {
+  progress: ProfileProgressState;
+  profileId: ProfileId;
+  wordIds?: number[];
+  questionCount?: number;
+}): GeneratedLesson {
+  const { progress, profileId, questionCount = CHECKPOINT_QUESTION_COUNT } = params;
+  const cpState = loadLessonCheckpointState(profileId);
+  const targetIdSet = new Set<number>(params.wordIds ?? cpState.recentWordIds);
+
+  const poolWords: HskWord[] = HSK1_WORDS.filter((w) => targetIdSet.has(w.id));
+  const usedIds = new Set<number>(poolWords.map((w) => w.id));
+
+  // Complète avec les mots HSK 1 déjà pratiqués si moins de 15 mots uniques sur les 5 leçons
+  if (poolWords.length < 15) {
+    const practiced = HSK1_WORDS.filter(
+      (w) => !usedIds.has(w.id) && getWordStatus(progress, w.id) > 0
+    );
+    for (const w of practiced) {
+      if (poolWords.length >= 20) break;
+      poolWords.push(w);
+      usedIds.add(w.id);
+    }
+  }
+  if (poolWords.length < 10) {
+    for (const w of HSK1_WORDS) {
+      if (poolWords.length >= 20) break;
+      if (usedIds.has(w.id)) continue;
+      poolWords.push(w);
+      usedIds.add(w.id);
+    }
+  }
+
+  const warmKinds: QuestionKind[] = ['audio-to-hanzi', 'hanzi-to-fr', 'tone-pick', 'char-build'];
+  const ctxKinds: QuestionKind[] = ['usage-context', 'sentence-cloze', 'dialogue', 'audio-to-fr', 'true-false'];
+  const prodKinds: QuestionKind[] = [
+    'fr-to-hanzi',
+    'hanzi-to-fr',
+    'sentence-order',
+    'usage-context',
+    'pair-match',
+    'hanzi-to-pinyin',
+  ];
+
+  const steps: LessonStep[] = [];
+  for (let i = 0; i < questionCount; i += 1) {
+    const exNum = i + 1;
+    const word = poolWords[i % poolWords.length];
+    let phase: LessonPhase;
+    let pinyinPolicy: PinyinPolicy;
+    let baseKinds: QuestionKind[];
+
+    if (exNum <= 8) {
+      phase = 1;
+      pinyinPolicy = 'visible';
+      baseKinds = [warmKinds[i % warmKinds.length], 'hanzi-to-fr'];
+    } else if (exNum <= 18) {
+      phase = 2;
+      pinyinPolicy = 'hint';
+      baseKinds = [ctxKinds[i % ctxKinds.length], 'usage-context', 'hanzi-to-fr'];
+    } else {
+      phase = 3;
+      pinyinPolicy = 'hidden';
+      baseKinds = [prodKinds[i % prodKinds.length], 'fr-to-hanzi', 'hanzi-to-fr'];
+    }
+
+    const finalKinds =
+      phase >= 2
+        ? getPreferredKindsForErrorAxis(getErrorWeakestAxis(progress, word), baseKinds)
+        : baseKinds;
+
+    steps.push({
+      type: 'exercise',
+      uid: `checkpoint-ex-${exNum}-${word.id}`,
+      exerciseIndex: exNum,
+      totalExercises: questionCount,
+      phase,
+      pinyinPolicy,
+      question: buildLessonQuestion({
+        uid: `cpq-${exNum}-${word.id}`,
+        word,
+        preferredKinds: finalKinds,
+        pool: poolWords,
+        pinyinPolicy,
+      }),
+    });
+  }
+
+  const unit = HSK1_UNITS[0];
+  return {
+    isCheckpoint: true,
+    totalExercises: questionCount,
+    checkpointLabel: `Grand Quiz Bilan · ${CHECKPOINT_EVERY_LESSONS} leçons`,
+    startedUnseenIds: new Set<number>(),
+    selection: {
+      unit,
+      targetWords: poolWords,
+      reviewWords: [],
+      allLessonWords: poolWords,
+      startedUnseenIds: new Set<number>(),
+      redValveActive: false,
+      totalHsk1Red: 0,
+    },
     steps,
   };
 }
