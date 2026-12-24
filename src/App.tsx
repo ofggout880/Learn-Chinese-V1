@@ -396,7 +396,11 @@ export function App() {
             onConsumePendingRequest={() => setPendingQuiz(null)}
             onSessionActiveChange={setQuizFocusActive}
             onAnswerWord={(wordId, isCorrect, kind, telemetry?: AttemptTelemetryInput) => {
-              let shift = { prevStatus: 0 as MasteryStatus, nextStatus: 0 as MasteryStatus };
+              let shift: {
+                prevStatus: MasteryStatus;
+                nextStatus: MasteryStatus;
+                shieldEvent?: 'cracked' | 'broken';
+              } = { prevStatus: 0 as MasteryStatus, nextStatus: 0 as MasteryStatus };
               const word = wordsById.get(wordId);
               recordAndTrainAdaptiveModel(
                 activeProfile,
@@ -409,7 +413,11 @@ export function App() {
               );
               updateCurrentProfile((prev) => {
                 const res = recordExerciseAnswer(prev, wordId, isCorrect, Date.now(), kind, telemetry);
-                shift = { prevStatus: res.prevStatus, nextStatus: res.nextStatus };
+                shift = {
+                  prevStatus: res.prevStatus,
+                  nextStatus: res.nextStatus,
+                  shieldEvent: res.shieldEvent,
+                };
                 return res.nextState;
               });
               return shift;

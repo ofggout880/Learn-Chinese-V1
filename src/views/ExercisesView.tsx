@@ -21,7 +21,9 @@ import {
   getActiveErrorWordIds,
   getActiveStudyNotes,
   getDueReviewWordIds,
+  type ShieldEvent,
 } from '../services/progressionEngine';
+import { ShieldBreakOverlay } from '../components/ShieldBreakOverlay';
 import {
   ALL_SELECTABLE_EXERCISES,
   EXERCISE_TYPE_CATALOG,
@@ -55,7 +57,7 @@ interface ExercisesViewProps {
     isCorrect: boolean,
     kind?: string,
     telemetry?: AttemptTelemetryInput
-  ) => { prevStatus: MasteryStatus; nextStatus: MasteryStatus };
+  ) => { prevStatus: MasteryStatus; nextStatus: MasteryStatus; shieldEvent?: ShieldEvent };
   onCompleteSession: () => void;
   onOpenNotes: (noteId?: string | null) => void;
   onSaveNote: (input: {
@@ -170,6 +172,7 @@ export function ExercisesView({
   const mismatchTimerRef = useRef<number | null>(null);
   const [answeredCorrect, setAnsweredCorrect] = useState<boolean | null>(null);
   const [statusShift, setStatusShift] = useState<{ prev: MasteryStatus; next: MasteryStatus } | null>(null);
+  const [shieldAnim, setShieldAnim] = useState<{ event: ShieldEvent; key: number } | null>(null);
   const [outcomes, setOutcomes] = useState<SessionOutcome[]>([]);
   const [skippedCount, setSkippedCount] = useState(0);
   const [playingPath, setPlayingPath] = useState<string | null>(null);
@@ -511,13 +514,16 @@ export function ExercisesView({
     const timing = evaluateResponseTiming(currentQuestion.kind, telemetry);
 
     setAnsweredCorrect(ok);
-    const { prevStatus, nextStatus } = onAnswerWord(
+    const { prevStatus, nextStatus, shieldEvent } = onAnswerWord(
       currentQuestion.word.id,
       ok,
       currentQuestion.kind,
       telemetry
     );
     setStatusShift({ prev: prevStatus, next: nextStatus });
+    if (shieldEvent) {
+      setShieldAnim({ event: shieldEvent, key: Date.now() });
+    }
     setOutcomes((prev) => [
       ...prev,
       {
@@ -736,6 +742,13 @@ export function ExercisesView({
 
     return (
       <div className="quiz-shell">
+        {shieldAnim && (
+          <ShieldBreakOverlay
+            event={shieldAnim.event}
+            triggerKey={shieldAnim.key}
+            onDone={() => setShieldAnim(null)}
+          />
+        )}
         <div className="level-row-head quiz-top-bar">
           <button type="button" className="btn btn-sm" onClick={() => setQuestions([])}>
             Quitter la session

@@ -139,6 +139,7 @@ export function setWordStatusManual(
           updatedAt: now,
           manual: true,
           ...(status === 3 && prev.lastErrorAt ? { resolvedErrorAt: now } : {}),
+          ...(status === 3 ? { greenErrors: 0 } : {}),
           ...(status === 3 && !prev.nextReviewAt
             ? { nextReviewAt: now + computeNextReviewIntervalMs(4, prev.easeFactor) }
             : {}),
@@ -231,17 +232,63 @@ export function computeNextReviewIntervalMs(streak: number, easeFactor?: number)
 }
 
 /**
- * Enregistre le résultat d'un exercice sur un mot (Algorithme AlgoBoost SM-2 + Confiance + Multi-axes) :
+ * Confiance effective à l'instant `now` :
+ * Le temps qui passe érode progressivement la fraîcheur mémorielle sans jamais changer
+ * le statut du mot ni l'envoyer dans « Erreurs passées » — cela sert uniquement à
+ * faire remonter les mots anciens dans « À réviser ».
+ */
+export function getEffectiveConfidenceScore(wp: WordProgress, now = Date.now()): number {
+  const base =
+    typeof wp.confidenceScore === 'number'
+      ? wp.confidenceScore
+      : wp.status === 3
+        ? 90
+        : wp.status === 2
+          ? 70
+          : 50;
+
+  if (!wp.updatedAt || now <= wp.updatedAt) {
+    return base;
+  }
+
+  const fallbackInterval = computeNextReviewIntervalMs(
+    Math.max(1, wp.streak || (wp.status === 3 ? 4 : 2)),
+    wp.easeFactor
+  );
+  const intervalMs =
+    typeof wp.nextReviewAt === 'number' && wp.nextReviewAt > wp.updatedAt
+      ? wp.nextReviewAt - wp.updatedAt
+      : fallbackInterval;
+
+  if (intervalMs <= 0) return base;
+
+  const elapsedMs = now - wp.updatedAt;
+  if (elapsedMs <= intervalMs) {
+    // Légère baisse jusqu'à -20% à l'approche de l'échéance SRS
+    return Math.max(10, Math.round(base * (1 - 0.2 * (elapsedMs / intervalMs))));
+  }
+
+  // Au-delà de l'échéance : décroissance exponentielle douce
+  const overdueRatio = (elapsedMs - intervalMs) / Math.max(intervalMs, 86400_000);
+  return Math.max(10, Math.round(base * 0.8 * Math.exp(-0.35 * overdueRatio)));
+}
+
+export type ShieldEvent = 'cracked' | 'broken';
+
+/**
+ * Enregistre le résultat d'un exercice sur un mot (Algorithme AlgoBoost SM-2 + Bouclier Vert + Multi-axes) :
  * - Bonne réponse :
- *   - streak + 1, correct + 1
+ *   - streak + 1, correct + 1, répare le bouclier Vert (greenErrors = 0)
  *   - Calcul de easeFactor, confidenceScore (0-100) et intervalDays
  *   - streak >= 4 (ou confidenceScore >= 90) + validation multi-axes -> Vert (3)
  *   - streak >= 2 -> Orange (2)
  *   - sinon -> Rouge (1)
- * - Mauvaise réponse (Régression Douce) :
- *   - Soft streak decay (streak >= 4 -> streak / 2) au lieu de reset brut à 0
- *   - easeFactor pénalisé (-0.2, min 1.3), wrong + 1, lastErrorAt = now
- *   - Vert (3) redescend doucement en Orange (2)
+ * - Mauvaise réponse (Bouclier Vert 2 erreurs + Régression Douce) :
+ *   - 1re erreur sur Vert (3) : le bouclier absorbe (reste Vert, greenErrors = 1, shieldEvent = 'cracked'),
+ *     planifié dans « À réviser » (nextReviewAt = now) sans polluer « Erreurs passées »
+ *   - 2e erreur sur Vert (3) : le bouclier se brise (redescend en Orange 2, greenErrors = 0, shieldEvent = 'broken')
+ *     et entre dans « Erreurs passées » (lastErrorAt = now)
+ *   - Erreur sur Blanc/Rouge/Orange : entre dans « Erreurs passées » (lastErrorAt = now)
  */
 export interface RecordAnswerOptions {
   capAtLearning?: boolean;
@@ -256,7 +303,12 @@ export function recordExerciseAnswer(
   kind?: string,
   telemetryOrOptions?: AttemptTelemetryInput | RecordAnswerOptions,
   extraOptions?: { capAtLearning?: boolean }
-): { nextState: ProfileProgressState; prevStatus: MasteryStatus; nextStatus: MasteryStatus } {
+): {
+  nextState: ProfileProgressState;
+  prevStatus: MasteryStatus;
+  nextStatus: MasteryStatus;
+  shieldEvent?: ShieldEvent;
+} {
   const isTelemetryArg =
     Boolean(telemetryOrOptions) &&
     typeof telemetryOrOptions === 'object' &&
@@ -267,7 +319,6 @@ export function recordExerciseAnswer(
   const options: { capAtLearning?: boolean } | undefined = isTelemetryArg
     ? extraOptions
     : (telemetryOrOptions as RecordAnswerOptions | undefined);
-
   const key = String(wordId);
   const prev = getWordProgress(state, wordId);
   const prevStatus = prev.status;
@@ -313,6 +364,7 @@ export function recordExerciseAnswer(
   }
 
   let nextWord: WordProgress;
+  let shieldEvent: ShieldEvent | undefined;
 
   if (isCorrect) {
     const nextStreak = prev.streak + 1;
@@ -379,6 +431,7 @@ export function recordExerciseAnswer(
       confidenceScore,
       intervalDays,
       ...telemetryPatch,
+      greenErrors: 0,
       ...(nextSkills ? { skills: nextSkills } : {}),
       ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),
     };
@@ -395,32 +448,62 @@ export function recordExerciseAnswer(
       Math.max(0, Math.round(ratio * 60 + Math.min(4, nextStreak) * 10))
     );
 
-    // En cas d'erreur, Vert (3) redescend doucement en Orange (2), Blanc (0) passe en Rouge (1)
-    const nextStatus: MasteryStatus =
-      prevStatus === 3 ? 2 : prevStatus === 0 ? 1 : prevStatus;
+    const prevGreenErrors = prev.greenErrors ?? 0;
+    const isShieldAbsorbed = prevStatus === 3 && prevGreenErrors < 1;
 
-    nextWord = {
-      ...prev,
-      status: nextStatus,
-      streak: nextStreak,
-      wrong: nextWrong,
-      lastErrorAt: now,
-      updatedAt: now,
-      nextReviewAt: now,
-      manual: false,
-      easeFactor: nextEase,
-      confidenceScore,
-      intervalDays: 0,
-      ...telemetryPatch,
-      ...(axis ? { lastErrorAxis: axis } : {}),
-      ...(nextSkills ? { skills: nextSkills } : {}),
-      ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),
-    };
+    if (isShieldAbsorbed) {
+      // 1re erreur sur un mot Vert : bouclier fissuré, reste Vert et passe dans « À réviser »
+      shieldEvent = 'cracked';
+      nextWord = {
+        ...prev,
+        status: 3,
+        streak: nextStreak,
+        wrong: nextWrong,
+        updatedAt: now,
+        nextReviewAt: now,
+        manual: false,
+        easeFactor: nextEase,
+        confidenceScore,
+        intervalDays: 0,
+        greenErrors: 1,
+        ...telemetryPatch,
+        ...(axis ? { lastErrorAxis: axis } : {}),
+        ...(nextSkills ? { skills: nextSkills } : {}),
+        ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),
+      };
+    } else {
+      // 2e erreur sur Vert -> bouclier brisé (Vert -> Orange) ; sinon reste Rouge/Orange
+      if (prevStatus === 3) {
+        shieldEvent = 'broken';
+      }
+      const nextStatus: MasteryStatus =
+        prevStatus === 3 ? 2 : prevStatus === 0 ? 1 : prevStatus;
+
+      nextWord = {
+        ...prev,
+        status: nextStatus,
+        streak: nextStreak,
+        wrong: nextWrong,
+        lastErrorAt: now,
+        updatedAt: now,
+        nextReviewAt: now,
+        manual: false,
+        easeFactor: nextEase,
+        confidenceScore,
+        intervalDays: 0,
+        greenErrors: 0,
+        ...telemetryPatch,
+        ...(axis ? { lastErrorAxis: axis } : {}),
+        ...(nextSkills ? { skills: nextSkills } : {}),
+        ...(nextRecentKinds ? { recentKinds: nextRecentKinds } : {}),
+      };
+    }
   }
 
   return {
     prevStatus,
     nextStatus: nextWord.status,
+    ...(shieldEvent ? { shieldEvent } : {}),
     nextState: {
       ...state,
       totalAnswers: state.totalAnswers + 1,
@@ -463,39 +546,44 @@ function hasActiveError(wp: WordProgress): boolean {
   return Boolean(wp.lastErrorAt && (!wp.resolvedErrorAt || wp.resolvedErrorAt < wp.lastErrorAt));
 }
 
+/**
+ * « À réviser » (SRS / Anti-oubli) :
+ * Réservé aux mots connus ou en cours de consolidation (Orange 2 ou Vert 3)
+ * qui n'ont PAS d'erreur active (zéro doublon avec « Erreurs passées »).
+ * Sont dus :
+ * - un mot Vert avec bouclier fissuré (1re erreur isolée à revérifier)
+ * - un mot dont l'échéance SRS est dépassée (nextReviewAt <= now)
+ * - un mot dont la confiance effective s'est érodée sous 70% avec le temps
+ */
 export function isWordDueForReview(
   state: ProfileProgressState,
   wordId: number,
   now = Date.now()
 ): boolean {
   const wp = state.words[String(wordId)];
-  if (!wp || wp.status === 0) return false;
-  if (hasActiveError(wp)) return true;
+  if (!wp || wp.status < 2) return false;
+  if (hasActiveError(wp)) return false;
+  if ((wp.greenErrors ?? 0) > 0) return true;
   if (typeof wp.nextReviewAt === 'number' && wp.nextReviewAt > 0) {
     return wp.nextReviewAt <= now;
   }
-  // Un mot simplement feuilleté en flashcard (0 tentative en quiz) n'est pas encore dû en révision SRS
-  if (wp.correct === 0 && wp.wrong === 0) return false;
-  return wp.status === 1 || wp.status === 2;
+  return getEffectiveConfidenceScore(wp, now) < 70;
 }
 
 export function getDueReviewWordIds(state: ProfileProgressState, now = Date.now()): number[] {
-  const due: Array<{ id: number; hasErr: boolean; errTs: number; dueTs: number; conf: number }> = [];
+  const due: Array<{ id: number; cracked: boolean; conf: number; dueTs: number }> = [];
   for (const [idStr, wp] of Object.entries(state.words)) {
     const wid = Number(idStr);
     if (!isWordDueForReview(state, wid, now)) continue;
-    const err = hasActiveError(wp);
     due.push({
       id: wid,
-      hasErr: err,
-      errTs: wp.lastErrorAt || 0,
+      cracked: (wp.greenErrors ?? 0) > 0,
+      conf: getEffectiveConfidenceScore(wp, now),
       dueTs: wp.nextReviewAt ?? 0,
-      conf: wp.confidenceScore ?? 50,
     });
   }
   due.sort((a, b) => {
-    if (a.hasErr !== b.hasErr) return a.hasErr ? -1 : 1;
-    if (a.hasErr && b.hasErr) return b.errTs - a.errTs;
+    if (a.cracked !== b.cracked) return a.cracked ? -1 : 1;
     if (a.conf !== b.conf) return a.conf - b.conf;
     return a.dueTs - b.dueTs;
   });

@@ -74,17 +74,23 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
 
     const t0 = 1_700_000_000_000;
     let state = createEmptyProfileState('matthieu');
+    // 2 bonnes réponses -> passe Orange (2), éligible à « À réviser » une fois son échéance SRS dépassée
     state = recordExerciseAnswer(state, 147, true, t0, 'hanzi-to-fr').nextState;
     expect(state.words['147']?.nextReviewAt).toBe(t0 + 4 * 3600_000);
-    expect(isWordDueForReview(state, 147, t0 + 1000)).toBe(false);
-    expect(isWordDueForReview(state, 147, t0 + 5 * 3600_000)).toBe(true);
+    // Mot encore Rouge (1) : non inclus dans « À réviser »
+    expect(isWordDueForReview(state, 147, t0 + 5 * 3600_000)).toBe(false);
 
-    // Erreur -> immédiatement dû
+    state = recordExerciseAnswer(state, 147, true, t0 + 1000, 'hanzi-to-fr').nextState;
+    expect(state.words['147']?.status).toBe(2);
+    expect(isWordDueForReview(state, 147, t0 + 2000)).toBe(false);
+    expect(isWordDueForReview(state, 147, t0 + 20 * 3600_000)).toBe(true);
+
+    // Erreur sur un mot neuf (Rouge) -> va dans « Erreurs passées », pas en doublon dans « À réviser »
     state = recordExerciseAnswer(state, 148, false, t0, 'audio-to-fr').nextState;
     expect(state.words['148']?.nextReviewAt).toBe(t0);
-    expect(isWordDueForReview(state, 148, t0)).toBe(true);
-    expect(getDueReviewWordIds(state, t0 + 1000)).toEqual([148]);
-    expect(getDueReviewWordIds(state, t0 + 5 * 3600_000)).toEqual([148, 147]);
+    expect(isWordDueForReview(state, 148, t0)).toBe(false);
+    expect(getDueReviewWordIds(state, t0 + 2000)).toEqual([]);
+    expect(getDueReviewWordIds(state, t0 + 20 * 3600_000)).toEqual([147]);
 
     // sanitizeProfileState préserve +15 jours et plafonne > 90 jours
     const fifteenDays = t0 + 15 * 86400_000;
@@ -103,7 +109,7 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
     expect(clean.words['147']?.nextReviewAt).toBe(fifteenDays);
     expect(clean.words['148']?.nextReviewAt).toBe(t0 + 90 * 86400_000);
 
-    // Source 'due' sélectionne uniquement les mots dus
+    // Source 'due' sélectionne uniquement les mots dus (Orange/Vert sans erreur active)
     const dueQuestions = generateQuizSession({
       source: { type: 'due' },
       count: 10,
@@ -112,9 +118,9 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
       sentencesByWordId,
       dialoguesByWordId,
       progress: state,
-      now: t0 + 1000,
+      now: t0 + 20 * 3600_000,
     });
-    expect(new Set(dueQuestions.map((q) => q.word.id))).toEqual(new Set([148]));
+    expect(new Set(dueQuestions.map((q) => q.word.id))).toEqual(new Set([147]));
 
     // Tri SRS : les mots en repos SRS passent après les mots dus/nouveaux sur un palier
     let g2State = createEmptyProfileState('agathe');
@@ -280,11 +286,19 @@ describe('Lot 3 — Révision espacée (SRS), Interleaving & Mini-dialogues', ()
 
   it('expose les boutons À réviser (Dashboard) et Quiz + rappel (Parcours)', () => {
     const t0 = 1_700_000_000_000;
-    const stateWithDue = recordExerciseAnswer(
+    // Mot connu (Orange) dont l'échéance SRS est dépassée -> présent dans À réviser (1)
+    let stateWithDue = recordExerciseAnswer(
       createEmptyProfileState('matthieu'),
       147,
-      false,
+      true,
       t0,
+      'hanzi-to-fr'
+    ).nextState;
+    stateWithDue = recordExerciseAnswer(
+      stateWithDue,
+      147,
+      true,
+      t0 + 1000,
       'dialogue'
     ).nextState;
 

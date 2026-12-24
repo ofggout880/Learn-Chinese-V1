@@ -1,0 +1,233 @@
+.shield-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, rgba(10, 14, 20, 0.58) 0%, rgba(4, 7, 11, 0.84) 100%);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+.shield-overlay.playing {
+  animation: shieldOverlayFade var(--shield-dur, 1400ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes shieldOverlayFade {
+  0%   { opacity: 0; }
+  12%  { opacity: 1; }
+  74%  { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.shield-stage {
+  position: relative;
+  width: 220px;
+  height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.shield-shockwave {
+  position: absolute;
+  width: 110px;
+  height: 110px;
+  border-radius: 9999px;
+  border: 2.5px solid rgba(245, 158, 11, 0.85);
+  opacity: 0;
+  transform: scale(0.4);
+}
+
+.shield-overlay.playing-broken .shield-shockwave {
+  animation: shieldRingExpand var(--shield-dur, 1400ms) ease-out forwards;
+}
+
+@keyframes shieldRingExpand {
+  0%, 28% { opacity: 0; transform: scale(0.45); }
+  34%     { opacity: 0.9; transform: scale(0.75); }
+  68%     { opacity: 0; transform: scale(2.15); }
+  100%    { opacity: 0; transform: scale(2.3); }
+}
+
+.shield-impact-flash {
+  position: absolute;
+  width: 96px;
+  height: 96px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(251, 191, 36, 0.6) 45%,
+    rgba(251, 191, 36, 0) 75%
+  );
+  opacity: 0;
+  transform: scale(0.3);
+}
+
+.shield-overlay.playing-broken .shield-impact-flash {
+  animation: shieldFlashPop var(--shield-dur, 1400ms) ease-out forwards;
+}
+
+@keyframes shieldFlashPop {
+  0%, 27% { opacity: 0; transform: scale(0.3); }
+  33%     { opacity: 1; transform: scale(1.35); }
+  48%     { opacity: 0; transform: scale(1.7); }
+  100%    { opacity: 0; }
+}
+
+.shield-svg {
+  width: 168px;
+  height: 168px;
+  overflow: visible;
+  filter: drop-shadow(0 0 18px rgba(16, 185, 129, 0.45));
+}
+
+.shield-overlay.playing-broken .shield-svg {
+  animation: shieldPreShake var(--shield-dur, 1400ms) ease-out forwards;
+}
+
+.shield-overlay.playing-cracked .shield-svg {
+  animation: shieldCrackShake var(--shield-dur, 1100ms) ease-out forwards;
+}
+
+@keyframes shieldPreShake {
+  0%   { transform: scale(0.72); opacity: 0; }
+  10%  { transform: scale(1.04); opacity: 1; }
+  16%  { transform: scale(1) translate(-5px, 2px) rotate(-3deg); }
+  21%  { transform: scale(1.02) translate(6px, -2px) rotate(3.5deg); }
+  26%  { transform: scale(1.03) translate(-4px, -2px) rotate(-2deg); }
+  31%  {
+    transform: scale(1.06) translate(0, 0) rotate(0deg);
+    filter: drop-shadow(0 0 24px rgba(245, 158, 11, 0.75));
+  }
+  100% { transform: scale(1.06); opacity: 1; }
+}
+
+@keyframes shieldCrackShake {
+  0%   { transform: scale(0.78); opacity: 0; }
+  14%  { transform: scale(1.04); opacity: 1; }
+  22%  { transform: translate(-5px, 1px) rotate(-3deg); }
+  30%  { transform: translate(5px, -1px) rotate(3deg); }
+  38%  { transform: translate(-3px, 1px) rotate(-1.5deg); }
+  48%  { transform: scale(1) translate(0, 0) rotate(0deg); }
+  82%  { transform: scale(0.98); opacity: 1; }
+  100% { transform: scale(0.92); opacity: 0; }
+}
+
+.shield-crack-line {
+  stroke-dasharray: 180;
+  stroke-dashoffset: 180;
+  opacity: 0;
+}
+
+.shield-overlay.playing-broken .shield-crack-line {
+  animation: shieldCrackDrawBreak var(--shield-dur, 1400ms) ease-out forwards;
+}
+
+.shield-overlay.playing-cracked .shield-crack-line {
+  animation: shieldCrackDrawOnly var(--shield-dur, 1100ms) ease-out forwards;
+}
+
+@keyframes shieldCrackDrawBreak {
+  0%, 10% { stroke-dashoffset: 180; opacity: 0; }
+  14%     { opacity: 1; }
+  30%     { stroke-dashoffset: 0; opacity: 1; }
+  36%     { opacity: 0; }
+  100%    { opacity: 0; }
+}
+
+@keyframes shieldCrackDrawOnly {
+  0%, 14% { stroke-dashoffset: 180; opacity: 0; }
+  20%     { opacity: 1; }
+  44%     { stroke-dashoffset: 0; opacity: 1; }
+  82%     { opacity: 0.9; }
+  100%    { opacity: 0; }
+}
+
+.shield-shard {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: fill 120ms ease;
+}
+
+.shield-overlay.playing-broken .shield-shard {
+  animation: shieldShardFly var(--shield-dur, 1400ms) cubic-bezier(0.16, 0.85, 0.3, 1) forwards;
+}
+
+@keyframes shieldShardFly {
+  0%, 31% {
+    transform: translate(0, 0) rotate(0deg) scale(1);
+    opacity: 1;
+  }
+  42% {
+    opacity: 1;
+  }
+  88% {
+    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.62);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.5);
+    opacity: 0;
+  }
+}
+
+.shield-spark {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: #fbbf24;
+  box-shadow: 0 0 8px #f59e0b;
+  opacity: 0;
+}
+
+.shield-overlay.playing-broken .shield-spark {
+  animation: shieldSparkBurst var(--shield-dur, 1400ms) cubic-bezier(0.12, 0.82, 0.25, 1) forwards;
+}
+
+@keyframes shieldSparkBurst {
+  0%, 31% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+  34%     { opacity: 1; }
+  74%     { transform: translate(var(--sx), var(--sy)) scale(0.2); opacity: 0; }
+  100%    { opacity: 0; }
+}
+
+.shield-caption {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #fef3c7;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+  opacity: 0;
+  transform: translateY(6px);
+}
+
+.shield-overlay.playing .shield-caption {
+  animation: shieldCaptionPop var(--shield-dur, 1400ms) ease-out forwards;
+}
+
+@keyframes shieldCaptionPop {
+  0%, 24% { opacity: 0; transform: translateY(8px); }
+  38%     { opacity: 1; transform: translateY(0); }
+  76%     { opacity: 1; transform: translateY(0); }
+  100%    { opacity: 0; transform: translateY(-4px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shield-overlay.playing {
+    animation-duration: 700ms;
+  }
+  .shield-overlay.playing-broken .shield-shard,
+  .shield-overlay.playing-broken .shield-spark,
+  .shield-overlay.playing-broken .shield-svg,
+  .shield-overlay.playing-cracked .shield-svg {
+    animation: none;
+  }
+}

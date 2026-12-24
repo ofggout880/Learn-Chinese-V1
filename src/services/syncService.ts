@@ -102,6 +102,8 @@ export function sanitizeProfileState(
       if (lastErr > 0) entry.lastErrorAt = lastErr;
       const resolvedErr = clampTimestamp(w.resolvedErrorAt, now);
       if (resolvedErr > 0) entry.resolvedErrorAt = resolvedErr;
+      const greenErrors = clampNonNegInt(w.greenErrors, 2);
+      if (greenErrors > 0) entry.greenErrors = greenErrors;
 
       if (w.skills && typeof w.skills === 'object' && !Array.isArray(w.skills)) {
         const rawSkills = w.skills as Record<string, unknown>;
@@ -275,6 +277,7 @@ export function areProfileStatesEqual(a: ProfileProgressState, b: ProfileProgres
       (aw.validTimeCount ?? 0) !== (bw.validTimeCount ?? 0) ||
       (aw.outlierTimeCount ?? 0) !== (bw.outlierTimeCount ?? 0) ||
       (aw.hintCount ?? 0) !== (bw.hintCount ?? 0) ||
+      (aw.greenErrors || 0) !== (bw.greenErrors || 0) ||
       Boolean(aw.manual) !== Boolean(bw.manual) ||
       !areWordSkillsEqual(aw.skills, bw.skills) ||
       JSON.stringify(aw.recentKinds || []) !== JSON.stringify(bw.recentKinds || [])

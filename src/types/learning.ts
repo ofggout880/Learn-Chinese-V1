@@ -132,6 +132,7 @@ export interface WordProgress {
   validTimeCount?: number;
   outlierTimeCount?: number;
   hintCount?: number;
+  greenErrors?: number;
 }
 
 export interface CharOverride {

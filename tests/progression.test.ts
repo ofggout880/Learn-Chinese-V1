@@ -5,6 +5,7 @@ import {
   createEmptyProfileState,
   getActiveErrorWordIds,
   getDueReviewWordIds,
+  getEffectiveConfidenceScore,
   getWordStatus,
   isWordDueForReview,
   markWordDiscovered,
@@ -38,11 +39,23 @@ describe('Moteur de progression & isolation Matthieu / Agathe', () => {
     state = res.nextState;
     expect(res.nextStatus).toBe(3);
 
-    // Erreur sur un mot Vert -> redescend en Orange et alimente Erreurs passées
+    // 1re erreur sur un mot Vert -> bouclier fissuré : reste Vert, va dans À réviser (Option A), pas Erreurs passées
     res = recordExerciseAnswer(state, 1, false, 600);
     state = res.nextState;
+    expect(res.nextStatus).toBe(3);
+    expect(res.shieldEvent).toBe('cracked');
+    expect(state.words['1']?.greenErrors).toBe(1);
+    expect(getActiveErrorWordIds(state)).not.toContain(1);
+    expect(getDueReviewWordIds(state, 600)).toContain(1);
+
+    // 2e erreur sur le mot Vert -> bouclier brisé : redescend en Orange et alimente Erreurs passées (zéro doublon avec À réviser)
+    res = recordExerciseAnswer(state, 1, false, 650);
+    state = res.nextState;
     expect(res.nextStatus).toBe(2);
+    expect(res.shieldEvent).toBe('broken');
+    expect(state.words['1']?.greenErrors).toBe(0);
     expect(getActiveErrorWordIds(state)).toContain(1);
+    expect(getDueReviewWordIds(state, 650)).not.toContain(1);
 
     // 2 bonnes réponses consécutives résolvent l'erreur passée
     state = recordExerciseAnswer(state, 1, true, 700).nextState;
@@ -152,5 +165,31 @@ describe('Moteur de progression & isolation Matthieu / Agathe', () => {
     // Marquer manuellement Vert (3) résout l'erreur active
     state = setWordStatusManual(state, 21, 3, 400);
     expect(getActiveErrorWordIds(state)).not.toContain(21);
+  });
+
+  it('répare le bouclier Vert sur bonne réponse et fait décroître la confiance effective avec le temps uniquement pour À réviser', () => {
+    const t0 = 1_700_000_000_000;
+    const DAY = 86400_000;
+    let state = setWordStatusManual(createEmptyProfileState('matthieu'), 30, 3, t0);
+
+    // 1re erreur -> bouclier fissuré mais mot reste Vert
+    const err1 = recordExerciseAnswer(state, 30, false, t0 + 1000, 'hanzi-to-fr');
+    state = err1.nextState;
+    expect(err1.shieldEvent).toBe('cracked');
+    expect(err1.nextStatus).toBe(3);
+
+    // Bonne réponse -> répare le bouclier
+    const ok1 = recordExerciseAnswer(state, 30, true, t0 + 2000, 'hanzi-to-fr');
+    state = ok1.nextState;
+    expect(state.words['30']?.greenErrors).toBe(0);
+    expect(isWordDueForReview(state, 30, t0 + 3000)).toBe(false);
+
+    // Le temps qui passe érode la confiance effective sans déclasser le mot ni l'envoyer dans Erreurs passées
+    const confFresh = getEffectiveConfidenceScore(state.words['30'], t0 + 3000);
+    const confOld = getEffectiveConfidenceScore(state.words['30'], t0 + 30 * DAY);
+    expect(confOld).toBeLessThan(confFresh);
+    expect(getWordStatus(state, 30)).toBe(3);
+    expect(getActiveErrorWordIds(state)).not.toContain(30);
+    expect(isWordDueForReview(state, 30, t0 + 30 * DAY)).toBe(true);
   });
 });

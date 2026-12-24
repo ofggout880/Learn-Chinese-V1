@@ -451,6 +451,7 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
 
   it('vérifie que Continuer le parcours, À réviser et Erreurs passées mènent bien aux vues et quiz attendus dans App', () => {
     const dueAndErrState = createEmptyProfileState('matthieu');
+    // Mot 1 : erreur active -> uniquement dans Erreurs passées
     dueAndErrState.words['1'] = {
       status: 2,
       streak: 0,
@@ -458,6 +459,15 @@ describe('Refonte mobile (tuiles 3 colonnes, header, quiz fiches & CSS)', () => 
       wrong: 1,
       updatedAt: Date.now() - 10_000,
       lastErrorAt: Date.now() - 10_000,
+      nextReviewAt: Date.now() - 5_000,
+    };
+    // Mot 2 : acquis Vert sans erreur active mais échéance SRS dépassée -> uniquement dans À réviser
+    dueAndErrState.words['2'] = {
+      status: 3,
+      streak: 4,
+      correct: 4,
+      wrong: 0,
+      updatedAt: Date.now() - 7 * 86400_000,
       nextReviewAt: Date.now() - 5_000,
     };
     window.localStorage.setItem(
